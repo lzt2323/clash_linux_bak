@@ -41,22 +41,34 @@ cd clash_linux
 ### 初始化后
 
 ```bash
-# 在一个已启用代理的新子 Shell 中工作（最省心）
-./clash shell
+# 推荐：安装当前用户的 Bash/Zsh 集成，重开终端后长期生效
+scripts/shell_integration.sh install
 
-# 或在当前 Shell 启用/关闭代理
-eval "$(./clash env)"
-eval "$(./clash off)"
+# 之后直接修改当前终端的代理环境
+clash on
+clash off
 
 # 环境和端口诊断（只读，不访问网络）
-./clash doctor
+clash doctor
 
 # 查看 Dashboard 的安全访问指引
-./clash dashboard
+clash dashboard
 ```
 
-不需要 root 权限，也不依赖 `/etc/profile.d`。为了兼容旧安装，启动流程仍会在
-用户配置目录生成可选的 Shell helper。
+安装器只会在当前用户的 `~/.bashrc` 或 `~/.zshrc` 写入一段带标记的加载语句，
+不会使用 sudo 或写入 `/etc`；重复安装不会产生重复内容。若不想修改 rc 文件，
+可只在当前终端临时加载：
+
+```bash
+eval "$(scripts/shell_integration.sh print)"
+```
+
+自动识别使用 `$SHELL`。也可以明确选择：
+
+```bash
+scripts/shell_integration.sh install --shell bash
+scripts/shell_integration.sh install --shell zsh
+```
 
 `doctor` 的退出码为 `0` 表示必需项就绪（可能仍有 jq 等可选警告），`1` 表示
 存在必须处理的问题，`2` 表示命令参数错误。它会按 Debian/Ubuntu、Fedora/RHEL、
@@ -128,31 +140,35 @@ proxy menu
 
 ---
 
-## 快捷命令
+## 终端 Shell 集成
 
-这里提供了快捷命令能够直接切换代理模式和节点
+加载集成后，`clash` 是当前 Shell 中的轻量包装函数。`on` 和 `off` 能真实修改
+父 Shell 的环境；其他命令及参数会透明传给项目根目录的 `./clash`，即使项目
+路径或参数包含空格也可正常工作。
 
 ```bash
-# 常用快捷指令：
-proxy_on          # 开启当前终端代理，curl/git/pip 等会走 127.0.0.1:7890
-proxy_off         # 关闭当前终端代理
-proxy status      # 查看当前模式和各策略组节点
-proxy mode        # 查看当前模式
-proxy mode Rule   # 规则模式
-proxy mode Global # 全局代理
-proxy mode Direct # 直连模式
-proxy groups      # 查看所有策略组
-proxy nodes "策略组名"       # 查看某个策略组可选节点
-proxy delay "策略组名"       # 测试该策略组节点延迟
-proxy set "策略组名" "节点名" # 切换节点
-proxy menu        # 打开交互菜单，按编号选择模式/节点
-
-# 维护命令：
-./clash start     # 手动启动（init 已自动首次启动）
-./clash restart   # 重启 Mihomo，不重新生成配置
-./clash stop      # 停止 Mihomo
-tail -f logs/mihomo.log # 查看运行日志
+clash on          # 当前 Shell 开启代理
+clash off         # 当前 Shell 清除大小写 HTTP/HTTPS/ALL/FTP/SOCKS 等代理变量
+clash status      # 查看 Mihomo 和节点状态
+clash menu        # 交互式切换模式与节点
+clash logs        # 查看最近日志
+clash restart     # 重启 Mihomo
+clash stop        # 停止 Mihomo，同时清除当前 Shell 的代理变量
 ```
+
+`clash stop` 会先调用项目 CLI 停止 Mihomo，再清除当前 Shell 的全部常见代理变量。
+即使停止失败，变量也仍会清除，同时函数会显示警告并返回原停止命令的非零退出码。
+因此不会出现“服务已经不可用，但当前终端仍把请求发往旧代理端口”的隐蔽状态。
+
+卸载只删除安装器管理的标记块，不改动 rc 文件中的其他内容：
+
+```bash
+scripts/shell_integration.sh uninstall
+# 或指定 shell
+scripts/shell_integration.sh uninstall --shell zsh
+```
+
+需要绕过包装函数时，可直接使用项目路径，例如 `./clash status`。
 
 ### 旧入口兼容
 
@@ -165,7 +181,8 @@ bash shutdown.sh
 ```
 
 新安装建议使用 `./clash`，它提供一致的 `init`、`doctor`、`dashboard` 和生命周期
-命令。`proxy_on`、`proxy_off`、`proxy menu` 等现有 shell 快捷命令继续保留。
+命令。旧版生成的 `proxy_on`、`proxy_off`、`proxy menu` 等快捷命令继续兼容，
+但新安装建议统一使用 `clash on`、`clash off` 和 `clash menu`。
 
 ---
 

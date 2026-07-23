@@ -203,5 +203,11 @@ else
 	fail 'doctor and dashboard offline tests'
 fi
 
+if bash "$ROOT_DIR/tests/shell_integration_test.sh"; then
+	pass 'persistent shell integration tests'
+else
+	fail 'persistent shell integration tests'
+fi
+
 printf '\n%d passed, %d skipped, %d failed\n' "$passes" "$skips" "$failures"
 [[ $failures -eq 0 ]]
