@@ -49,6 +49,9 @@ make_stub() {
 }
 
 configure_stub="${TEST_DIR}/configure"
+doctor_stub="${TEST_DIR}/doctor"
+dashboard_stub="${TEST_DIR}/dashboard"
+install_stub="${TEST_DIR}/install"
 runtime_stub="${TEST_DIR}/runtime"
 start_stub="${TEST_DIR}/start"
 restart_stub="${TEST_DIR}/restart"
@@ -58,11 +61,18 @@ shell_stub="${TEST_DIR}/shell"
 config_file="${TEST_DIR}/config.yaml"
 log_file="${TEST_DIR}/mihomo.log"
 make_stub "$configure_stub" "configure"
+make_stub "$dashboard_stub" "dashboard"
+make_stub "$install_stub" "install"
 make_stub "$runtime_stub" "runtime"
 make_stub "$start_stub" "start"
 make_stub "$restart_stub" "restart"
 make_stub "$shutdown_stub" "shutdown"
 make_stub "$selector_stub" "selector"
+printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    'printf "doctor:%s:%s\n" "${DOCTOR_ALLOW_MISSING_MIHOMO:-0}" "$*" >>"$CLASH_TEST_CALLS"' \
+    >"$doctor_stub"
+chmod 0755 "$doctor_stub"
 printf '%s\n' \
     '#!/usr/bin/env bash' \
     'printf "shell:%s|%s\n" "$http_proxy" "$all_proxy" >>"$CLASH_TEST_CALLS"' \
@@ -74,6 +84,9 @@ printf '%s\n' 'first line' 'last line' >"$log_file"
 run_cli() {
     CLASH_TEST_CALLS="$CALLS" \
     CLASH_CONFIGURE_SCRIPT="$configure_stub" \
+    CLASH_DOCTOR_SCRIPT="$doctor_stub" \
+    CLASH_DASHBOARD_SCRIPT="$dashboard_stub" \
+    CLASH_INSTALL_SCRIPT="$install_stub" \
     CLASH_RUNTIME_SCRIPT="$runtime_stub" \
     CLASH_START_SCRIPT="$start_stub" \
     CLASH_RESTART_SCRIPT="$restart_stub" \
@@ -98,17 +111,18 @@ assert_calls "start:" "start delegates to the safe start workflow"
 
 : >"$CALLS"
 run_cli init 'https://example.invalid/sub?token=secret' >/dev/null
-assert_calls $'configure:subscription https://example.invalid/sub?token=secret\nruntime:validate\nstart:' \
+assert_calls $'configure:subscription https://example.invalid/sub?token=secret\ndoctor:1:\nstart:' \
     "subscription init configures, validates, then starts"
 
 : >"$CALLS"
 run_cli init --config '/tmp/profile with spaces.yaml' >/dev/null
-assert_calls $'configure:config /tmp/profile with spaces.yaml\nruntime:validate\nstart:' \
+assert_calls $'configure:config /tmp/profile with spaces.yaml\ndoctor:1:\nstart:' \
     "local init preserves a path with spaces"
 
 : >"$CALLS"
 run_cli status >/dev/null
-assert_calls "runtime:health" "status delegates to runtime health"
+assert_calls $'runtime:health\nselector:status' \
+    "status combines runtime health and node status"
 
 : >"$CALLS"
 run_cli stop >/dev/null
@@ -153,14 +167,18 @@ assert_calls "shell:http://127.0.0.1:7890|socks5h://127.0.0.1:7890" \
 output="$(run_cli logs)"
 assert_contains "$output" "last line" "logs reads the configured log"
 
-output="$(MIHOMO_API_URL='http://127.0.0.1:19090' run_cli dashboard)"
-[[ "$output" == 'http://127.0.0.1:19090/ui' ]] ||
-    fail "dashboard uses the configured API URL"
-pass "dashboard uses the configured API URL"
+: >"$CALLS"
+run_cli dashboard --host server.example --user alice >/dev/null
+assert_calls "dashboard:--host server.example --user alice" \
+    "dashboard forwards guidance options"
 
 : >"$CALLS"
 run_cli doctor >/dev/null
-assert_calls "runtime:validate" "doctor validates the Mihomo config"
+assert_calls "doctor:0:" "doctor delegates to the diagnostic script"
+
+: >"$CALLS"
+run_cli install >/dev/null
+assert_calls "install:" "install delegates to the pinned installer"
 
 if run_cli unknown >/dev/null 2>&1; then
     fail "unknown command fails"

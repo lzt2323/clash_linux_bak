@@ -3,7 +3,7 @@
 set -u
 
 Server_Dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-api_url="${CLASH_API_URL:-http://127.0.0.1:9090}"
+api_url="${CLASH_API_URL:-${MIHOMO_API_URL:-http://127.0.0.1:9090}}"
 config_file="${CLASH_CONFIG_PATH:-${Server_Dir}/conf/config.yaml}"
 
 load_secret() {

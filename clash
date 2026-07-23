@@ -9,6 +9,9 @@ if [[ -r "${PROJECT_DIR}/.env" ]]; then
 fi
 
 readonly CONFIGURE_SCRIPT="${CLASH_CONFIGURE_SCRIPT:-${PROJECT_DIR}/scripts/configure_env.sh}"
+readonly DOCTOR_SCRIPT="${CLASH_DOCTOR_SCRIPT:-${PROJECT_DIR}/scripts/doctor.sh}"
+readonly DASHBOARD_SCRIPT="${CLASH_DASHBOARD_SCRIPT:-${PROJECT_DIR}/scripts/dashboard.sh}"
+readonly INSTALL_SCRIPT="${CLASH_INSTALL_SCRIPT:-${PROJECT_DIR}/scripts/install_mihomo.sh}"
 readonly RUNTIME_SCRIPT="${CLASH_RUNTIME_SCRIPT:-${PROJECT_DIR}/scripts/mihomo_runtime.sh}"
 readonly START_SCRIPT="${CLASH_START_SCRIPT:-${PROJECT_DIR}/start.sh}"
 readonly RESTART_SCRIPT="${CLASH_RESTART_SCRIPT:-${PROJECT_DIR}/restart.sh}"
@@ -67,6 +70,15 @@ command_restart() {
 command_status() {
     require_executable "$RUNTIME_SCRIPT"
     "$RUNTIME_SCRIPT" health
+    if command -v jq >/dev/null 2>&1; then
+        printf '\n'
+        if ! "$SELECTOR_SCRIPT" status; then
+            printf 'WARNING: Mihomo is healthy, but node status is unavailable.\n' >&2
+        fi
+    else
+        printf 'INFO: install jq to include mode and current nodes in status.\n'
+    fi
+    printf 'Dashboard guidance: ./clash dashboard\n'
 }
 
 command_init() {
@@ -93,72 +105,17 @@ command_init() {
 
     require_executable "$CONFIGURE_SCRIPT"
     "$CONFIGURE_SCRIPT" "$mode" "$value"
-    command_doctor
+    command_doctor preflight
     command_start
 }
 
-doctor_check_command() {
-    local command_name="$1"
-    if command -v "$command_name" >/dev/null 2>&1; then
-        printf 'ok   command: %s\n' "$command_name"
-        return 0
-    fi
-    printf 'fail command: %s\n' "$command_name" >&2
-    return 1
-}
-
-doctor_check_file() {
-    local label="$1"
-    local path="$2"
-    local mode="$3"
-
-    if [[ "$mode" == "executable" && -x "$path" ]] ||
-        [[ "$mode" == "readable" && -r "$path" ]]; then
-        printf 'ok   %s: %s\n' "$label" "$path"
-        return 0
-    fi
-    printf 'fail %s: %s\n' "$label" "$path" >&2
-    return 1
-}
-
 command_doctor() {
-    local failures=0
-
-    doctor_check_command bash || failures=$((failures + 1))
-    doctor_check_command curl || failures=$((failures + 1))
-    doctor_check_command jq || failures=$((failures + 1))
-    doctor_check_file "start workflow" "$START_SCRIPT" executable ||
-        failures=$((failures + 1))
-    doctor_check_file "runtime helper" "$RUNTIME_SCRIPT" executable ||
-        failures=$((failures + 1))
-
-    if [[ -e "$BINARY_FILE" ]]; then
-        doctor_check_file "Mihomo binary" "$BINARY_FILE" executable ||
-            failures=$((failures + 1))
+    require_executable "$DOCTOR_SCRIPT"
+    if [[ "${1:-}" == preflight ]]; then
+        DOCTOR_ALLOW_MISSING_MIHOMO=1 "$DOCTOR_SCRIPT"
     else
-        printf 'info Mihomo binary: not installed; start will install it\n'
+        "$DOCTOR_SCRIPT"
     fi
-    if [[ -e "$CONFIG_FILE" ]]; then
-        doctor_check_file "configuration" "$CONFIG_FILE" readable ||
-            failures=$((failures + 1))
-    else
-        printf 'info configuration: not generated; start will create it\n'
-    fi
-
-    if [[ $failures -eq 0 && -x "$BINARY_FILE" && -r "$CONFIG_FILE" ]]; then
-        if "$RUNTIME_SCRIPT" validate; then
-            printf '%s\n' "ok   Mihomo configuration validation"
-        else
-            printf '%s\n' "fail Mihomo configuration validation" >&2
-            failures=$((failures + 1))
-        fi
-    fi
-
-    if [[ $failures -ne 0 ]]; then
-        printf 'Doctor found %d problem(s).\n' "$failures" >&2
-        return 1
-    fi
-    printf '%s\n' "Doctor checks passed."
 }
 
 command_shell() {
@@ -193,7 +150,13 @@ command_logs() {
 }
 
 command_dashboard() {
-    printf '%s\n' "$DASHBOARD_URL"
+    require_executable "$DASHBOARD_SCRIPT"
+    "$DASHBOARD_SCRIPT" "$@"
+}
+
+command_install() {
+    require_executable "$INSTALL_SCRIPT"
+    "$INSTALL_SCRIPT"
 }
 
 command_version() {
@@ -215,6 +178,8 @@ Service:
   restart               Restart Mihomo
   status                Check the process and controller API
   doctor                Check dependencies, files, and configuration
+  install               Install the pinned Mihomo release
+  update                Reinstall the configured Mihomo release
   logs [--follow]       Show the latest Mihomo log lines
   dashboard             Print the dashboard URL
   version               Print the Mihomo version
@@ -255,7 +220,8 @@ case "$command" in
     menu) [[ $# -eq 0 ]] || die "usage: ./clash menu"; command_menu ;;
     logs) command_logs "$@" ;;
     doctor) [[ $# -eq 0 ]] || die "usage: ./clash doctor"; command_doctor ;;
-    dashboard) [[ $# -eq 0 ]] || die "usage: ./clash dashboard"; command_dashboard ;;
+    dashboard) command_dashboard "$@" ;;
+    install|update) [[ $# -eq 0 ]] || die "usage: ./clash $command"; command_install ;;
     version) [[ $# -eq 0 ]] || die "usage: ./clash version"; command_version ;;
     help|-h|--help) usage ;;
     *) die "unknown command: $command (run ./clash help)" ;;

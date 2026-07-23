@@ -148,6 +148,8 @@ check_mihomo() {
 	if [[ -n "$candidate" && -x "$candidate" ]]; then
 		ok "Mihomo：$candidate"
 		"$candidate" -v 2>/dev/null | head -n 1 | sed 's/^/       /' || true
+	elif [[ "${DOCTOR_ALLOW_MISSING_MIHOMO:-0}" == 1 ]]; then
+		warn '尚未安装 Mihomo；init 将在下一步安装项目固定版本'
 	else
 		bad '未找到可执行的 Mihomo'
 		printf '       安装方式：./clash install（或 bash scripts/install_mihomo.sh）\n'

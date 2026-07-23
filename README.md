@@ -41,10 +41,12 @@ cd clash_linux
 ### 初始化后
 
 ```bash
-# 当前终端启用/关闭 HTTP(S) 代理
-source /etc/profile.d/clash.sh
-proxy_on
-proxy_off
+# 在一个已启用代理的新子 Shell 中工作（最省心）
+./clash shell
+
+# 或在当前 Shell 启用/关闭代理
+eval "$(./clash env)"
+eval "$(./clash off)"
 
 # 环境和端口诊断（只读，不访问网络）
 ./clash doctor
@@ -52,6 +54,9 @@ proxy_off
 # 查看 Dashboard 的安全访问指引
 ./clash dashboard
 ```
+
+不需要 root 权限，也不依赖 `/etc/profile.d`。为了兼容旧安装，启动流程仍会在
+用户配置目录生成可选的 Shell helper。
 
 `doctor` 的退出码为 `0` 表示必需项就绪（可能仍有 jq 等可选警告），`1` 表示
 存在必须处理的问题，`2` 表示命令参数错误。它会按 Debian/Ubuntu、Fedora/RHEL、
