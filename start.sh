@@ -1,376 +1,194 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# 加载系统函数库(Only for RHEL Linux)
-# [ -f /etc/init.d/functions ] && source /etc/init.d/functions
+readonly PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly ENV_FILE="${PROJECT_DIR}/.env"
+readonly GENERATOR="${PROJECT_DIR}/scripts/generate_mihomo_config.sh"
+readonly RUNTIME="${PROJECT_DIR}/scripts/mihomo_runtime.sh"
+readonly INSTALLER="${PROJECT_DIR}/scripts/install_mihomo.sh"
+readonly CONF_DIR="${PROJECT_DIR}/conf"
+readonly CONFIG_FILE="${CONF_DIR}/config.yaml"
+readonly PREVIOUS_CONFIG="${CONF_DIR}/config.yaml.previous"
+readonly LOG_DIR="${PROJECT_DIR}/logs"
+readonly TEMP_DIR="${PROJECT_DIR}/temp"
 
-#################### 脚本初始化任务 ####################
-
-# 获取脚本工作目录绝对路径
-export Server_Dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-
-# 加载.env变量文件
-source "$Server_Dir/.env"
-
-# 给二进制启动程序、脚本等添加可执行权限
-chmod +x "$Server_Dir"/bin/*
-chmod +x "$Server_Dir"/scripts/*
-chmod +x "$Server_Dir"/tools/subconverter/subconverter
-
-
-
-#################### 变量设置 ####################
-
-Conf_Dir="$Server_Dir/conf"
-Temp_Dir="$Server_Dir/temp"
-Log_Dir="$Server_Dir/logs"
-
-# 首次启动时自动创建运行所需目录和日志文件
-mkdir -p "$Conf_Dir" "$Temp_Dir" "$Log_Dir"
-touch "$Log_Dir/clash.log" "$Log_Dir/subconverter.log"
-
-# Clash 配置来源：CLASH_URL 和 CLASH_CONFIG_FILE 二选一
-URL=${CLASH_URL:-}
-Config_File=${CLASH_CONFIG_FILE:-}
-
-if [[ -n "$URL" && -n "$Config_File" ]]; then
-	echo -e "\033[31m\n[ERROR] CLASH_URL 和 CLASH_CONFIG_FILE 只能配置一个，请在 .env 中注释或清空其中一个！\033[0m"
+die() {
+	printf 'ERROR: %s\n' "$*" >&2
 	exit 1
-elif [[ -z "$URL" && -z "$Config_File" ]]; then
-	echo -e "\033[31m\n[ERROR] 请在 .env 中配置 CLASH_URL 订阅地址或 CLASH_CONFIG_FILE 本地 YAML 文件路径！\033[0m"
-	exit 1
-fi
+}
 
-if [[ -n "$Config_File" ]]; then
-	if [[ "$Config_File" = /* ]]; then
-		Config_Source="$Config_File"
+warn() {
+	printf 'WARNING: %s\n' "$*" >&2
+}
+
+resolve_project_path() {
+	local path=$1
+	if [[ "$path" == /* ]]; then
+		printf '%s\n' "$path"
 	else
-		Config_Source="$Server_Dir/$Config_File"
-	fi
-fi
-
-# 获取 CLASH_SECRET 值，如果不存在则生成一个随机数
-Secret=${CLASH_SECRET:-$(openssl rand -hex 32)}
-
-
-
-#################### 函数定义 ####################
-
-# 自定义action函数，实现通用action功能
-success() {
-	echo -en "\\033[60G[\\033[1;32m  OK  \\033[0;39m]\r"
-	return 0
-}
-
-failure() {
-	local rc=$?
-	echo -en "\\033[60G[\\033[1;31mFAILED\\033[0;39m]\r"
-	[ -x /bin/plymouth ] && /bin/plymouth --details
-	return $rc
-}
-
-action() {
-	local STRING rc
-
-	STRING=$1
-	echo -n "$STRING "
-	shift
-	"$@" && success $"$STRING" || failure $"$STRING"
-	rc=$?
-	echo
-	return $rc
-}
-
-# 判断命令是否正常执行 函数
-if_success() {
-	local ReturnStatus=$3
-	if [ $ReturnStatus -eq 0 ]; then
-		action "$1" /bin/true
-	else
-		action "$2" /bin/false
-		exit 1
+		printf '%s/%s\n' "$PROJECT_DIR" "$path"
 	fi
 }
 
-install_proxy_helper_autoload() {
-	local Profile_File="/etc/profile.d/clash.sh"
-	local Target_User Target_Home Target_Group Shell_Name Rc_File
-	local Rc_Files=()
+install_proxy_helper() {
+	local helper target
+	helper="${TEMP_DIR}/clash.sh"
+	target="/etc/profile.d/clash.sh"
 
-	Target_User=${SUDO_USER:-$(id -un 2>/dev/null)}
-
-	if command -v getent &>/dev/null; then
-		Target_Home=$(getent passwd "$Target_User" | cut -d: -f6)
-	fi
-	Target_Home=${Target_Home:-$HOME}
-
-	if [[ -z "$Target_Home" || ! -d "$Target_Home" ]]; then
-		echo -e "\033[33m[WARN] 未找到用户 ${Target_User} 的家目录，无法自动写入 shell 启动文件。\033[0m"
-		return 1
-	fi
-
-	Rc_Files+=("$Target_Home/.bashrc")
-	Shell_Name=$(basename "${SHELL:-bash}")
-	if [[ "$Shell_Name" == "zsh" || -f "$Target_Home/.zshrc" ]]; then
-		Rc_Files+=("$Target_Home/.zshrc")
-	fi
-
-	for Rc_File in "${Rc_Files[@]}"; do
-		touch "$Rc_File" 2>/dev/null || continue
-
-		if ! grep -Fq "[ -f $Profile_File ] && . $Profile_File" "$Rc_File"; then
-			{
-				echo ''
-				echo '# Clash proxy helper'
-				echo "[ -f $Profile_File ] && . $Profile_File"
-			} >> "$Rc_File"
-		fi
-
-		if [[ -n "$SUDO_USER" && "$Target_User" != "root" ]]; then
-			Target_Group=$(id -gn "$Target_User" 2>/dev/null || echo "$Target_User")
-			chown "$Target_User:$Target_Group" "$Rc_File" 2>/dev/null || true
-		fi
-	done
-}
-
-
-
-#################### 任务执行 ####################
-
-## 获取CPU架构信息
-# Source the script to get CPU architecture
-source "$Server_Dir/scripts/get_cpu_arch.sh"
-
-# Check if we obtained CPU architecture
-if [[ -z "$CpuArch" ]]; then
-	echo "Failed to obtain CPU architecture"
-	exit 1
-fi
-
-export CpuArch=$CpuArch
-
-## 临时取消环境变量
-unset http_proxy
-unset https_proxy
-unset no_proxy
-unset HTTP_PROXY
-unset HTTPS_PROXY
-unset NO_PROXY
-
-
-## Clash 订阅地址检测及配置文件下载，或使用本地 YAML 配置文件
-if [[ -n "$URL" ]]; then
-	# 检查url是否有效
-	echo -e '\n正在检测订阅地址...'
-	Text1="Clash订阅地址可访问！"
-	Text2="Clash订阅地址不可访问！"
-	#curl -o /dev/null -s -m 10 --connect-timeout 10 -w %{http_code} $URL | grep '[23][0-9][0-9]' &>/dev/null
-	curl -o /dev/null -L -k -sS --retry 5 -m 10 --connect-timeout 10 -w "%{http_code}" "$URL" | grep -E '^[23][0-9]{2}$' &>/dev/null
-	ReturnStatus=$?
-	if_success "$Text1" "$Text2" "$ReturnStatus"
-
-	# 拉取更新config.yml文件
-	echo -e '\n正在下载Clash配置文件...'
-	Text3="配置文件config.yaml下载成功！"
-	Text4="配置文件config.yaml下载失败，退出启动！"
-
-	# 尝试使用curl进行下载
-	curl -L -k -sS --retry 5 -m 10 -o "$Temp_Dir/clash.yaml" "$URL"
-	ReturnStatus=$?
-	if [ $ReturnStatus -ne 0 ]; then
-		# 如果使用curl下载失败，尝试使用wget进行下载
-		for i in {1..10}
-		do
-			wget -q --no-check-certificate -O "$Temp_Dir/clash.yaml" "$URL"
-			ReturnStatus=$?
-			if [ $ReturnStatus -eq 0 ]; then
-				break
-			else
-				continue
-			fi
-		done
-	fi
-	if_success "$Text3" "$Text4" "$ReturnStatus"
-else
-	echo -e '\n正在读取本地Clash配置文件...'
-	Text3="本地配置文件读取成功！"
-	Text4="本地配置文件读取失败，退出启动！"
-
-	if [[ ! -f "$Config_Source" || ! -r "$Config_Source" ]]; then
-		ReturnStatus=1
-	else
-		\cp -a "$Config_Source" "$Temp_Dir/clash.yaml"
-		ReturnStatus=$?
-	fi
-	if_success "$Text3" "$Text4" "$ReturnStatus"
-fi
-
-# 重命名clash配置文件
-\cp -a "$Temp_Dir/clash.yaml" "$Temp_Dir/clash_config.yaml"
-
-
-## 判断订阅内容是否符合clash配置文件标准，尝试转换（当前不支持对 x86_64 以外的CPU架构服务器进行clash配置文件检测和转换，此功能将在后续添加）
-if [[ $CpuArch =~ "x86_64" || $CpuArch =~ "amd64" || $CpuArch =~ "arm64" ]]; then
-	echo -e '\n判断订阅内容是否符合clash配置文件标准:'
-	bash "$Server_Dir/scripts/clash_profile_conversion.sh"
-	sleep 3
-fi
-
-
-
-## Clash 配置文件重新格式化及配置
-# 取出代理相关配置 
-#sed -n '/^proxies:/,$p' $Temp_Dir/clash.yaml > $Temp_Dir/proxy.txt
-sed -n '/^proxies:/,$p' "$Temp_Dir/clash_config.yaml" |\
-sed -e '/^port:/d'\
-    -e '/^socks-port:/d'\
-    -e '/^redir-port:/d'\
-    -e '/^allow-lan"/d'\
-    -e '/^mode:/d'\
-    -e '/^log-level:/d'\
-    -e '/^external-controller:/d'\
-    -e '/^secret:/d' > "$Temp_Dir/proxy.txt"
-
-# 合并形成新的config.yaml
-cat "$Temp_Dir/templete_config.yaml" > "$Temp_Dir/config.yaml"
-cat "$Temp_Dir/proxy.txt" >> "$Temp_Dir/config.yaml"
-\cp "$Temp_Dir/config.yaml" "$Conf_Dir/"
-
-# Configure Clash Dashboard
-Work_Dir=$(cd "$(dirname "$0")"; pwd)
-Dashboard_Dir="${Work_Dir}/dashboard/public"
-sed -ri "s@^# external-ui:.*@external-ui: ${Dashboard_Dir}@g" "$Conf_Dir/config.yaml"
-sed -r -i "/^secret: /s@(secret: ).*@\1${Secret}@g" "$Conf_Dir/config.yaml"
-
-
-## 启动Clash服务
-echo -e '\n正在启动Clash服务...'
-Text5="服务启动成功！"
-Text6="服务启动失败！"
-if [[ $CpuArch =~ "x86_64" || $CpuArch =~ "amd64"  ]]; then
-	nohup "$Server_Dir/bin/clash-linux-amd64" -d "$Conf_Dir" &> "$Log_Dir/clash.log" &
-	ReturnStatus=$?
-	if_success $Text5 $Text6 $ReturnStatus
-elif [[ $CpuArch =~ "aarch64" ||  $CpuArch =~ "arm64" ]]; then
-	nohup "$Server_Dir/bin/clash-linux-arm64" -d "$Conf_Dir" &> "$Log_Dir/clash.log" &
-	ReturnStatus=$?
-	if_success $Text5 $Text6 $ReturnStatus
-elif [[ $CpuArch =~ "armv7" ]]; then
-	nohup "$Server_Dir/bin/clash-linux-armv7" -d "$Conf_Dir" &> "$Log_Dir/clash.log" &
-	ReturnStatus=$?
-	if_success $Text5 $Text6 $ReturnStatus
-else
-	echo -e "\033[31m\n[ERROR] Unsupported CPU Architecture！\033[0m"
-	exit 1
-fi
-
-# Output Dashboard access address and Secret
-echo ''
-echo -e "Clash Dashboard 访问地址: http://<ip>:9090/ui"
-echo -e "Secret: ${Secret}"
-echo ''
-
-# 添加环境变量(root权限)
-cat>/etc/profile.d/clash.sh<<EOF
-# 开启系统代理
+	cat >"$helper" <<EOF
+# Generated by clash_linux. Source this file to use the shell helpers.
 proxy_on() {
 	export http_proxy=http://127.0.0.1:7890
 	export https_proxy=http://127.0.0.1:7890
 	export no_proxy=127.0.0.1,localhost
-    	export HTTP_PROXY=http://127.0.0.1:7890
-    	export HTTPS_PROXY=http://127.0.0.1:7890
- 	export NO_PROXY=127.0.0.1,localhost
-	echo -e "\033[32m[√] 已开启代理\033[0m"
+	export HTTP_PROXY=http://127.0.0.1:7890
+	export HTTPS_PROXY=http://127.0.0.1:7890
+	export NO_PROXY=127.0.0.1,localhost
+	echo "[ok] proxy enabled"
 }
 
-# 关闭系统代理
-proxy_off(){
-	unset http_proxy
-	unset https_proxy
-	unset no_proxy
-  	unset HTTP_PROXY
-	unset HTTPS_PROXY
-	unset NO_PROXY
-	echo -e "\033[31m[×] 已关闭代理\033[0m"
+proxy_off() {
+	unset http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY
+	echo "[ok] proxy disabled"
 }
 
-# Clash 终端管理命令
-clash_ctl() {
-	bash "${Server_Dir}/scripts/clash_proxy-selector.sh" "\$@"
-}
-
-# 统一 CLI 入口：
-# proxy status
-# proxy mode Rule
-# proxy nodes "策略组名"
-# proxy delay "策略组名"
-# proxy set "策略组名" "节点名"
 proxy() {
-	if [ "\$#" -eq 0 ]; then
-		clash_ctl help
-		return
-	fi
-	clash_ctl "\$@"
+	bash "${PROJECT_DIR}/scripts/clash_proxy-selector.sh" "\$@"
 }
 
-# 打开终端交互菜单
-proxy_menu() {
-	clash_ctl menu
-}
-
-# 查看当前模式和策略组节点
-proxy_status() {
-	clash_ctl status
-}
-
-# 查看或切换代理模式：proxy_mode / proxy_mode Rule / proxy_mode Global / proxy_mode Direct
-proxy_mode() {
-	clash_ctl mode "\$@"
-}
-
-# 查看策略组：proxy_groups
-proxy_groups() {
-	clash_ctl groups
-}
-
-# 查看节点：proxy_nodes 或 proxy_nodes "策略组名"
-proxy_nodes() {
-	clash_ctl nodes "\$@"
-}
-
-# 测试节点延迟：proxy_delay 或 proxy_delay "策略组名"
-proxy_delay() {
-	clash_ctl delay "\$@"
-}
-
-# 切换节点：proxy_set "策略组名" "节点名"
-proxy_set() {
-	clash_ctl set "\$@"
-}
+proxy_menu() { proxy menu; }
+proxy_status() { proxy status; }
+proxy_mode() { proxy mode "\$@"; }
+proxy_groups() { proxy groups; }
+proxy_nodes() { proxy nodes "\$@"; }
+proxy_delay() { proxy delay "\$@"; }
+proxy_set() { proxy set "\$@"; }
 EOF
 
-install_proxy_helper_autoload
+	if install -m 0644 "$helper" "$target" 2>/dev/null; then
+		printf 'Shell helper installed: %s\n' "$target"
+	else
+		warn "cannot write ${target}; source ${helper} instead"
+	fi
+}
 
-echo -e "------------------------------------------------------------"
-echo -e "                     clash linux mascot"
-echo -e "------------------------------------------------------------"
-echo -e ""
-echo -e "          /\\_/\\\\"
-echo -e "         ( o.o )      meow~ proxy ready"
-echo -e "          > ^ <"
-echo -e ""
-echo -e "       .-------------------------------."
-echo -e "       |  proxy_on   proxy_off         |"
-echo -e "       |  proxy mode Rule              |"
-echo -e "       |  proxy mode Global            |"
-echo -e "       |  proxy mode Direct            |"
-echo -e "       |  proxy menu                   |"
-echo -e "       '-------------------------------'"
-echo -e ""
-echo -e "         localhost:9090/ui   secret ✓"
-echo -e "------------------------------------------------------------"
-echo -e "本项目完全免费，若你是收费买的，恭喜您，您被骗了！"
-echo -e "项目地址：https://github.com/lzt2323/clash_linux"
-echo -e "项目随时会寄，且行且珍惜！\n"
-echo -e "初次使用需要激活环境变量，请执行：source /etc/profile.d/clash.sh\n"
-echo -e "开启关闭系统代理：proxy_on/proxy_off"
-echo -e "进入终端菜单：proxy menu\n"
+[[ -r "$ENV_FILE" ]] || die "missing ${ENV_FILE}; copy .env.example to .env first"
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+
+url="${CLASH_URL:-}"
+config_source="${CLASH_CONFIG_FILE:-}"
+mode="${SUBSCRIPTION_MODE:-auto}"
+secret="${CLASH_SECRET:-}"
+
+if [[ -n "$url" && -n "$config_source" ]]; then
+	die "CLASH_URL and CLASH_CONFIG_FILE are mutually exclusive"
+fi
+if [[ -z "$url" && -z "$config_source" ]]; then
+	die "set either CLASH_URL or CLASH_CONFIG_FILE in .env"
+fi
+
+case "$mode" in
+	auto)
+		if [[ -n "$url" ]]; then
+			mode=provider
+		else
+			mode=local-profile
+		fi
+		;;
+	provider|local|local-profile) ;;
+	*) die "SUBSCRIPTION_MODE must be auto, provider, or local-profile" ;;
+esac
+
+if [[ "$mode" == provider && -z "$url" ]]; then
+	die "provider mode requires CLASH_URL"
+fi
+if [[ "$mode" != provider && -z "$config_source" ]]; then
+	die "local-profile mode requires CLASH_CONFIG_FILE"
+fi
+
+if [[ "$mode" == provider && -z "$secret" ]]; then
+	command -v openssl >/dev/null 2>&1 || die "openssl is required to generate CLASH_SECRET"
+	secret="$(openssl rand -hex 32)"
+	warn "CLASH_SECRET was empty; generated an ephemeral secret for this run"
+fi
+
+mkdir -p -- "$CONF_DIR" "${CONF_DIR}/ui" "$LOG_DIR" "$TEMP_DIR"
+cp -a -- "${PROJECT_DIR}/dashboard/public/." "${CONF_DIR}/ui/"
+chmod +x "$GENERATOR" "$RUNTIME" "$INSTALLER" "${PROJECT_DIR}/scripts/clash_proxy-selector.sh"
+
+if [[ ! -x "${PROJECT_DIR}/bin/mihomo" ]]; then
+	printf 'Mihomo is not installed; installing the pinned stable version...\n'
+	"$INSTALLER"
+fi
+
+candidate="$(mktemp "${TEMP_DIR}/config.candidate.XXXXXX.yaml")"
+cleanup() {
+	if [[ -n "$candidate" ]]; then
+		rm -f -- "$candidate"
+	fi
+}
+trap cleanup EXIT HUP INT TERM
+
+if [[ "$mode" == provider ]]; then
+	generator_args=(
+		provider
+		--url "$url"
+		--output "$candidate"
+		--secret "$secret"
+		--user-agent "${SUBSCRIPTION_USER_AGENT:-clash-verge/v2.5.2}"
+		--interval "${SUBSCRIPTION_INTERVAL:-3600}"
+		--size-limit "${SUBSCRIPTION_SIZE_LIMIT:-10485760}"
+		--health-check-url "${HEALTH_CHECK_URL:-https://cp.cloudflare.com/generate_204}"
+		--health-check-interval "${HEALTH_CHECK_INTERVAL:-300}"
+		--health-check-timeout "${HEALTH_CHECK_TIMEOUT:-5000}"
+		--controller "${MIHOMO_CONTROLLER:-0.0.0.0:9090}"
+		--external-ui './ui'
+	)
+	if [[ -n "${SUBSCRIPTION_PROXY:-}" ]]; then
+		generator_args+=(--download-proxy "$SUBSCRIPTION_PROXY")
+	fi
+	"$GENERATOR" "${generator_args[@]}"
+else
+	config_source="$(resolve_project_path "$config_source")"
+	"$GENERATOR" local-profile --input "$config_source" --output "$candidate"
+fi
+
+printf 'Validating candidate configuration...\n'
+MIHOMO_CONFIG="$candidate" MIHOMO_CONFIG_DIR="$CONF_DIR" "$RUNTIME" validate
+
+# Stop only the process recorded in runtime/mihomo.pid. Unrelated processes are
+# never signalled by name matching.
+"$RUNTIME" stop
+
+had_previous=false
+if [[ -f "$CONFIG_FILE" ]]; then
+	cp -a -- "$CONFIG_FILE" "$PREVIOUS_CONFIG"
+	had_previous=true
+fi
+mv -f -- "$candidate" "$CONFIG_FILE"
+candidate=''
+
+printf 'Starting Mihomo...\n'
+runtime_secret="${MIHOMO_API_SECRET:-}"
+if [[ "$mode" == provider ]]; then
+	runtime_secret="${MIHOMO_API_SECRET:-$secret}"
+fi
+if ! MIHOMO_API_SECRET="$runtime_secret" "$RUNTIME" start; then
+	warn "new configuration failed to start; restoring the previous configuration"
+	if [[ "$had_previous" == true ]]; then
+		cp -a -- "$PREVIOUS_CONFIG" "$CONFIG_FILE"
+		MIHOMO_API_SECRET="${MIHOMO_API_SECRET:-}" "$RUNTIME" start || true
+	else
+		rm -f -- "$CONFIG_FILE"
+	fi
+	exit 1
+fi
+
+install_proxy_helper
+
+printf '\nMihomo is ready.\n'
+printf 'Dashboard: http://<server-ip>:9090/ui\n'
+printf 'Config mode: %s\n' "$mode"
+printf 'Use: source /etc/profile.d/clash.sh (or source %s/temp/clash.sh)\n' "$PROJECT_DIR"
+printf 'Then run: proxy_on, proxy status, proxy menu\n'

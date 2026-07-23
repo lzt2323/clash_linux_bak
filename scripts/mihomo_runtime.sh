@@ -130,6 +130,13 @@ command_start() {
     done
 
     kill -TERM "$pid" 2>/dev/null || true
+    for ((elapsed = 0; elapsed < MIHOMO_STOP_TIMEOUT; elapsed++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
     rm -f -- "$PID_FILE"
     die "Mihomo API did not become healthy within ${MIHOMO_START_TIMEOUT}s"
 }

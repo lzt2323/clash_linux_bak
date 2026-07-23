@@ -5,7 +5,7 @@
 # @generate-runtime@
 
 mode: rule
-log-level: silent
+log-level: info
 ipv6: true
 unified-delay: true
 tcp-concurrent: true

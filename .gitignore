@@ -10,5 +10,8 @@ log/*
 
 temp/*
 !temp/templete_config.yaml
+!temp/mihomo_config.template.yaml
 
 my-clash.yaml
+runtime/*
+/bin/mihomo

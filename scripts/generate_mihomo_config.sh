@@ -37,12 +37,13 @@ Provider options:
   --health-check-url URL       Health-check URL
                                (default: https://www.gstatic.com/generate_204).
   --health-check-interval SEC  Health-check interval (default: 300).
+  --health-check-timeout MS    Health-check timeout (default: 5000).
   --port PORT                  HTTP proxy port (default: 7890).
   --socks-port PORT            SOCKS5 proxy port (default: 7891).
   --redir-port PORT            Redir proxy port (default: 7892).
   --controller ADDRESS         REST controller (default: 0.0.0.0:9090).
-  --external-ui PATH           Dashboard directory (default: dashboard/public
-                               under the project directory).
+  --external-ui PATH           Dashboard directory relative to Mihomo home
+                               (default: ./ui).
                                (--dashboard-dir is accepted as an alias.)
   --template FILE              Alternate generator template.
   -h, --help                   Show this help.
@@ -130,7 +131,7 @@ write_provider() {
   printf '      enable: true\n'
   printf '      url: %s\n' "$(yaml_quote "$health_check_url")"
   printf '      interval: %s\n' "$health_check_interval"
-  printf '      timeout: 5000\n'
+  printf '      timeout: %s\n' "$health_check_timeout"
   printf '      lazy: true\n'
 }
 
@@ -184,18 +185,19 @@ interval=3600
 size_limit=10485760
 health_check_url='https://www.gstatic.com/generate_204'
 health_check_interval=300
+health_check_timeout=5000
 port=7890
 socks_port=7891
 redir_port=7892
 controller='0.0.0.0:9090'
-external_ui="${PROJECT_DIR}/dashboard/public"
+external_ui='./ui'
 template=$DEFAULT_TEMPLATE
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --url|--input|--output|--secret|--user-agent|--download-proxy|--proxy|\
     --provider-path|--interval|--size-limit|--health-check-url|\
-    --health-check-interval|--port|--socks-port|--redir-port|\
+    --health-check-interval|--health-check-timeout|--port|--socks-port|--redir-port|\
     --controller|--external-ui|--dashboard-dir|--template)
       [[ $# -ge 2 ]] || die "$1 requires a value"
       option=$1
@@ -213,6 +215,7 @@ while [[ $# -gt 0 ]]; do
         --size-limit) size_limit=$value ;;
         --health-check-url) health_check_url=$value ;;
         --health-check-interval) health_check_interval=$value ;;
+        --health-check-timeout) health_check_timeout=$value ;;
         --port) port=$value ;;
         --socks-port) socks_port=$value ;;
         --redir-port) redir_port=$value ;;
@@ -262,6 +265,7 @@ case "$mode" in
     validate_positive_integer "--interval" "$interval"
     validate_positive_integer "--size-limit" "$size_limit"
     validate_positive_integer "--health-check-interval" "$health_check_interval"
+    validate_positive_integer "--health-check-timeout" "$health_check_timeout"
     validate_port "--port" "$port"
     validate_port "--socks-port" "$socks_port"
     validate_port "--redir-port" "$redir_port"

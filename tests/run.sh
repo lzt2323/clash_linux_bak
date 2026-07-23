@@ -95,6 +95,7 @@ test_generator_provider() {
 		--size-limit 2097152 \
 		--health-check-url 'https://example.invalid/generate_204?x=a:b' \
 		--health-check-interval 600 \
+		--health-check-timeout 7000 \
 		--external-ui './dashboard/public'; then
 		pass 'provider generator exits successfully'
 	else
@@ -125,6 +126,8 @@ test_generator_provider() {
 		'provider cache path is preserved'
 	assert_contains "$output" '^[[:space:]]+health-check:' \
 		'provider health check is present'
+	assert_contains "$output" '^[[:space:]]+timeout:[[:space:]]+7000([[:space:]]|$)' \
+		'provider health-check timeout is preserved'
 	assert_contains "$output" '^[[:space:]]+use:' \
 		'proxy group consumes provider with use'
 

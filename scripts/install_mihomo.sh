@@ -66,15 +66,16 @@ official_digest() {
     fi
 
     awk -v asset_name="$asset_name" '
-        BEGIN { RS = "\\{" }
         index($0, "\"name\": \"" asset_name "\"") {
-            if (match($0, /"digest": "sha256:[[:xdigit:]]+"/)) {
+            found = 1
+            next
+        }
+        found && match($0, /"digest": "sha256:[[:xdigit:]]+"/) {
                 digest = substr($0, RSTART, RLENGTH)
                 sub(/^"digest": "sha256:/, "", digest)
                 sub(/"$/, "", digest)
                 print tolower(digest)
                 exit
-            }
         }
     ' "$release_json"
 }
