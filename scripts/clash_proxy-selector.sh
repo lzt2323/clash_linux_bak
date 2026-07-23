@@ -80,6 +80,8 @@ usage() {
   clash_proxy-selector.sh mode [模式]     查看或切换模式：Rule / Global / Direct
   clash_proxy-selector.sh groups          列出可切换策略组
   clash_proxy-selector.sh nodes [策略组]  列出策略组节点
+  clash_proxy-selector.sh switch [关键词] [策略组]
+                                      模糊搜索并直接选择节点
   clash_proxy-selector.sh delay [策略组]  测试策略组内节点延迟
   clash_proxy-selector.sh set <策略组> <节点名>
                                       切换指定策略组到指定节点
@@ -341,42 +343,111 @@ select_group() {
     selected_group="${groups[$((group_index - 1))]}"
 }
 
-select_proxy() {
-    local proxies_json selected_group current node_index selected_node encoded_group payload i delay tmp_dir
+existing_delay() {
+    local proxies_json=$1
+    local node=$2
+
+    jq -r --arg node "$node" '
+        [
+            (.proxies[$node].history // [])[]
+            | select((.delay // 0) > 0)
+            | .delay
+        ]
+        | if length > 0 then "\(last)ms" else "未测速" end
+    ' <<<"$proxies_json"
+}
+
+switch_proxy() {
+    local query=${1:-}
+    local requested_group=${2:-}
+    local proxies_json selected_group current node node_index selected_node i delay
+    local lower_query
+    local -a nodes matched_nodes
 
     proxies_json=$(get_proxies_json) || return
-    selected_group=""
-    select_group "$proxies_json" || return
+    if [[ -n "$requested_group" ]]; then
+        selected_group=$requested_group
+    else
+        mapfile -t groups < <(
+            jq -r '
+                .proxies
+                | to_entries[]
+                | select(.value.all and (.value.all | length > 0))
+                | .key
+            ' <<<"$proxies_json"
+        )
+        if (( ${#groups[@]} == 1 )); then
+            selected_group=${groups[0]}
+        else
+            selected_group=""
+            select_group "$proxies_json" || return
+        fi
+    fi
+
+    if ! jq -e --arg group "$selected_group" \
+        '.proxies[$group].all and (.proxies[$group].all | length > 0)' \
+        <<<"$proxies_json" >/dev/null; then
+        echo "未找到策略组或该策略组不可切换：$selected_group"
+        return 1
+    fi
 
     mapfile -t nodes < <(jq -r --arg group "$selected_group" '.proxies[$group].all[]' <<<"$proxies_json")
     current=$(jq -r --arg group "$selected_group" '.proxies[$group].now // "-"' <<<"$proxies_json")
-    tmp_dir=$(mktemp -d)
+    lower_query=${query,,}
+    matched_nodes=()
+    for node in "${nodes[@]}"; do
+        if [[ -z "$query" || "${node,,}" == *"$lower_query"* ]]; then
+            matched_nodes+=("$node")
+        fi
+    done
 
-    echo "正在测试 ${selected_group} 节点延迟..."
-    write_delay_results "$tmp_dir" "${nodes[@]}"
+    if (( ${#matched_nodes[@]} == 0 )); then
+        printf '没有找到匹配“%s”的节点（策略组：%s）。\n' "$query" "$selected_group" >&2
+        return 1
+    fi
 
     echo "========== ${selected_group} 节点 =========="
-    for i in "${!nodes[@]}"; do
-        delay=$(cat "${tmp_dir}/${i}")
-        if [[ "${nodes[$i]}" == "$current" ]]; then
-            printf "%d. %-8s %s *\n" "$((i + 1))" "$delay" "${nodes[$i]}"
+    if [[ -n "$query" ]]; then
+        printf '过滤：%s\n' "$query"
+    fi
+    for i in "${!matched_nodes[@]}"; do
+        delay=$(existing_delay "$proxies_json" "${matched_nodes[$i]}")
+        if [[ "${matched_nodes[$i]}" == "$current" ]]; then
+            printf "%d. %-8s %s *\n" "$((i + 1))" "$delay" "${matched_nodes[$i]}"
         else
-            printf "%d. %-8s %s\n" "$((i + 1))" "$delay" "${nodes[$i]}"
+            printf "%d. %-8s %s\n" "$((i + 1))" "$delay" "${matched_nodes[$i]}"
         fi
     done
     echo "==========================================="
-    rm -rf "$tmp_dir"
+    echo "提示：这里只显示已有延迟；需要重新测速请运行 delay 命令。"
 
-    node_index=$(read_choice "请选择代理节点（输入编号）：" "${#nodes[@]}") || return
-    selected_node="${nodes[$((node_index - 1))]}"
-    encoded_group=$(urlencode "$selected_group")
-    payload=$(jq -cn --arg name "$selected_node" '{name:$name}')
+    node_index=$(read_choice "请选择代理节点（输入编号）：" "${#matched_nodes[@]}") || return
+    selected_node="${matched_nodes[$((node_index - 1))]}"
+    set_proxy_by_name "$selected_group" "$selected_node"
+}
 
-    if api_put "proxies/${encoded_group}" "$payload"; then
-        echo "策略组 ${selected_group} 已切换为：${selected_node}"
-    else
-        echo "节点切换失败。"
+switch_command() {
+    local first=${1:-}
+    local second=${2:-}
+    local proxies_json
+
+    # Backward compatibility: older releases accepted `switch GROUP NODE`
+    # as an undocumented alias of `set GROUP NODE`.
+    if [[ -n "$first" && -n "$second" ]]; then
+        proxies_json=$(get_proxies_json) || return
+        if jq -e --arg group "$first" --arg node "$second" \
+            '(.proxies[$group].all // []) | index($node)' \
+            <<<"$proxies_json" >/dev/null; then
+            set_proxy_by_name "$first" "$second"
+            return
+        fi
     fi
+
+    switch_proxy "$first" "$second"
+}
+
+select_proxy() {
+    switch_proxy
 }
 
 show_menu() {
@@ -422,12 +493,19 @@ main() {
         groups) list_groups ;;
         nodes) list_nodes "${2:-}" ;;
         delay) show_delay "${2:-}" "${3:-}" ;;
-        set|switch)
+        set)
             if [[ $# -lt 3 ]]; then
                 echo "用法：$0 set <策略组> <节点名>"
                 return 1
             fi
             set_proxy_by_name "$2" "$3"
+            ;;
+        switch)
+            if [[ $# -gt 3 ]]; then
+                echo "用法：$0 switch [关键词] [策略组]"
+                return 1
+            fi
+            switch_command "${2:-}" "${3:-}"
             ;;
         -h|--help|help) usage ;;
         *)
