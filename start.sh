@@ -6,6 +6,7 @@ readonly ENV_FILE="${PROJECT_DIR}/.env"
 readonly GENERATOR="${PROJECT_DIR}/scripts/generate_mihomo_config.sh"
 readonly RUNTIME="${PROJECT_DIR}/scripts/mihomo_runtime.sh"
 readonly INSTALLER="${PROJECT_DIR}/scripts/install_mihomo.sh"
+readonly SUBSCRIPTION_CHECK="${PROJECT_DIR}/scripts/subscription_check.sh"
 readonly CONF_DIR="${PROJECT_DIR}/conf"
 readonly CONFIG_FILE="${CONF_DIR}/config.yaml"
 readonly PREVIOUS_CONFIG="${CONF_DIR}/config.yaml.previous"
@@ -155,7 +156,8 @@ fi
 
 mkdir -p -- "$CONF_DIR" "${CONF_DIR}/ui" "$LOG_DIR" "$TEMP_DIR"
 cp -a -- "${PROJECT_DIR}/dashboard/public/." "${CONF_DIR}/ui/"
-chmod +x "$GENERATOR" "$RUNTIME" "$INSTALLER" "${PROJECT_DIR}/scripts/clash_proxy-selector.sh"
+chmod +x "$GENERATOR" "$RUNTIME" "$INSTALLER" "$SUBSCRIPTION_CHECK" \
+	"${PROJECT_DIR}/scripts/clash_proxy-selector.sh"
 
 configured_binary="${MIHOMO_BINARY:-}"
 if [[ -n "$configured_binary" ]]; then
@@ -220,7 +222,22 @@ runtime_secret="${MIHOMO_API_SECRET:-}"
 if [[ "$mode" == provider ]]; then
 	runtime_secret="${MIHOMO_API_SECRET:-$secret}"
 fi
+startup_failed=false
 if ! MIHOMO_API_SECRET="$runtime_secret" "$RUNTIME" start; then
+	startup_failed=true
+elif [[ "$mode" == provider ]]; then
+	printf 'Waiting for subscription provider to become ready...\n'
+	if ! MIHOMO_API_SECRET="$runtime_secret" \
+		"$SUBSCRIPTION_CHECK" \
+		--api-url "${MIHOMO_API_URL:-http://127.0.0.1:9090}" \
+		--timeout "${SUBSCRIPTION_READY_TIMEOUT:-30}" \
+		--interval "${SUBSCRIPTION_READY_INTERVAL:-1}"; then
+		startup_failed=true
+		"$RUNTIME" stop || true
+	fi
+fi
+
+if [[ "$startup_failed" == true ]]; then
 	warn "new configuration failed to start; restoring the previous configuration"
 	if [[ "$had_previous" == true ]]; then
 		cp -a -- "$PREVIOUS_CONFIG" "$CONFIG_FILE"
