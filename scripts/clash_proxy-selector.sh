@@ -391,26 +391,35 @@ select_group() {
 
 existing_delay() {
     local proxies_json=$1
-    local node=$2
+    local provider_json=$2
+    local node=$3
 
-    jq -r --arg node "$node" '
-        [
-            (.proxies[$node].history // [])[]
+    jq -rs --arg node "$node" '
+        .[0] as $proxies
+        | .[1] as $providers
+        | [
+            ($proxies.proxies[$node].history // [])[]?,
+            (
+                $providers.providers[].proxies[]?
+                | select(.name == $node)
+                | (.history // [])[]?
+            )
             | select((.delay // 0) > 0)
             | .delay
         ]
         | if length > 0 then "\(last)ms" else "未测速" end
-    ' <<<"$proxies_json"
+    ' < <(printf '%s\n%s\n' "$proxies_json" "$provider_json")
 }
 
 switch_proxy() {
     local query=${1:-}
     local requested_group=${2:-}
-    local proxies_json selected_group current node node_index selected_node i delay
+    local proxies_json provider_json selected_group current node node_index selected_node i delay
     local lower_query
     local -a nodes matched_nodes
 
     proxies_json=$(get_proxies_json) || return
+    provider_json=$(api_get "providers/proxies" 2>/dev/null || printf '{"providers":{}}')
     if [[ -n "$requested_group" ]]; then
         selected_group=$requested_group
     else
@@ -457,7 +466,7 @@ switch_proxy() {
         printf '过滤：%s\n' "$query"
     fi
     for i in "${!matched_nodes[@]}"; do
-        delay=$(existing_delay "$proxies_json" "${matched_nodes[$i]}")
+        delay=$(existing_delay "$proxies_json" "$provider_json" "${matched_nodes[$i]}")
         if [[ "${matched_nodes[$i]}" == "$current" ]]; then
             printf "%d. %-8s %s *\n" "$((i + 1))" "$delay" "${matched_nodes[$i]}"
         else

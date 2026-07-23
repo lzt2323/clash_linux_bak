@@ -47,6 +47,22 @@ if [[ "$url" == */providers/proxies/*/healthcheck* ]]; then
     exit 0
 fi
 if [[ "$url" == */providers/proxies ]]; then
+    if [[ "${SELECTOR_EMPTY_PROVIDER_HISTORY:-0}" == 1 ]]; then
+        cat <<'JSON'
+{
+  "providers": {
+    "subscription": {
+      "vehicleType": "HTTP",
+      "proxies": [
+        {"name": "Provider Los Angeles", "history": []},
+        {"name": "Provider Tokyo", "history": []}
+      ]
+    }
+  }
+}
+JSON
+        exit 0
+    fi
     cat <<'JSON'
 {
   "providers": {
@@ -117,6 +133,14 @@ run_selector() {
     "$SELECTOR" "$@"
 }
 
+run_selector_without_provider_history() {
+    PATH="${TEST_DIR}/bin:${PATH}" \
+    SELECTOR_REQUEST_LOG="$REQUEST_LOG" \
+    SELECTOR_EMPTY_PROVIDER_HISTORY=1 \
+    CLASH_API_URL="http://127.0.0.1:19090" \
+    "$SELECTOR" "$@"
+}
+
 : >"$REQUEST_LOG"
 output="$(printf '1\n' | run_selector switch hong '🚀 Proxy Group')"
 assert_contains "$output" "🇭🇰 Hong Kong 01" "fuzzy search is case-insensitive"
@@ -159,6 +183,23 @@ if run_selector switch singapore '🚀 Proxy Group' >"${TEST_DIR}/no-match.out" 
 fi
 assert_contains "$(<"${TEST_DIR}/no-match.out")" "没有找到匹配" \
     "no-match query has a clear error"
+
+: >"$REQUEST_LOG"
+output="$(printf '2\n' | run_selector switch '' 'Provider AUTO')"
+assert_contains "$output" "123ms    Provider Tokyo" \
+    "switch reuses provider delay history"
+assert_contains "$output" "未测速 Provider Los Angeles" \
+    "provider zero delay remains untested in switch"
+request_log="$(<"$REQUEST_LOG")"
+if [[ "$request_log" == *"/healthcheck?"* || "$request_log" == *"/delay?"* ]]; then
+    fail "switch must only read provider history"
+fi
+pass "switch reads provider history without starting another measurement"
+
+: >"$REQUEST_LOG"
+output="$(printf '2\n' | run_selector_without_provider_history switch '' 'Provider AUTO')"
+assert_contains "$output" "未测速 Provider Tokyo" \
+    "fresh startup without provider history is shown accurately"
 
 : >"$REQUEST_LOG"
 output="$(run_selector delay 'Provider AUTO')"
