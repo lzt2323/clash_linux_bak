@@ -1,11 +1,7 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# 关闭clash服务
-PID_NUM=`ps -ef | grep [c]lash-linux-a | wc -l`
-PID=`ps -ef | grep [c]lash-linux-a | awk '{print $2}'`
-if [ $PID_NUM -ne 0 ]; then
-	kill -9 $PID
-	# ps -ef | grep [c]lash-linux-a | awk '{print $2}' | xargs kill -9
-fi
+readonly PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-echo -e "\n服务关闭成功，如当前终端已开启系统代理，请执行：proxy_off\n"
+"${PROJECT_DIR}/scripts/mihomo_runtime.sh" stop
+printf '\n服务关闭成功，如当前终端已开启系统代理，请执行：proxy_off\n\n'
