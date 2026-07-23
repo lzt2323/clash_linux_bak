@@ -42,11 +42,14 @@ cd clash_linux
 
 ```bash
 # 推荐：安装当前用户的 Bash/Zsh 集成，重开终端后长期生效
-scripts/shell_integration.sh install
+./clash shell-init
 
 # 之后直接修改当前终端的代理环境
 clash on
 clash off
+clash mode rule
+clash switch hk
+clash test
 
 # 环境和端口诊断（只读，不访问网络）
 clash doctor
@@ -163,9 +166,9 @@ clash stop        # 停止 Mihomo，同时清除当前 Shell 的代理变量
 卸载只删除安装器管理的标记块，不改动 rc 文件中的其他内容：
 
 ```bash
-scripts/shell_integration.sh uninstall
+clash shell-uninstall
 # 或指定 shell
-scripts/shell_integration.sh uninstall --shell zsh
+clash shell-uninstall --shell zsh
 ```
 
 需要绕过包装函数时，可直接使用项目路径，例如 `./clash status`。

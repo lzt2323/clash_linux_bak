@@ -52,6 +52,8 @@ configure_stub="${TEST_DIR}/configure"
 doctor_stub="${TEST_DIR}/doctor"
 dashboard_stub="${TEST_DIR}/dashboard"
 install_stub="${TEST_DIR}/install"
+connectivity_stub="${TEST_DIR}/connectivity"
+shell_integration_stub="${TEST_DIR}/shell-integration"
 runtime_stub="${TEST_DIR}/runtime"
 start_stub="${TEST_DIR}/start"
 restart_stub="${TEST_DIR}/restart"
@@ -63,6 +65,8 @@ log_file="${TEST_DIR}/mihomo.log"
 make_stub "$configure_stub" "configure"
 make_stub "$dashboard_stub" "dashboard"
 make_stub "$install_stub" "install"
+make_stub "$connectivity_stub" "connectivity"
+make_stub "$shell_integration_stub" "shell-integration"
 make_stub "$runtime_stub" "runtime"
 make_stub "$start_stub" "start"
 make_stub "$restart_stub" "restart"
@@ -87,6 +91,8 @@ run_cli() {
     CLASH_DOCTOR_SCRIPT="$doctor_stub" \
     CLASH_DASHBOARD_SCRIPT="$dashboard_stub" \
     CLASH_INSTALL_SCRIPT="$install_stub" \
+    CLASH_CONNECTIVITY_SCRIPT="$connectivity_stub" \
+    CLASH_SHELL_INTEGRATION_SCRIPT="$shell_integration_stub" \
     CLASH_RUNTIME_SCRIPT="$runtime_stub" \
     CLASH_START_SCRIPT="$start_stub" \
     CLASH_RESTART_SCRIPT="$restart_stub" \
@@ -111,12 +117,12 @@ assert_calls "start:" "start delegates to the safe start workflow"
 
 : >"$CALLS"
 run_cli init 'https://example.invalid/sub?token=secret' >/dev/null
-assert_calls $'configure:subscription https://example.invalid/sub?token=secret\ndoctor:1:\nstart:' \
+assert_calls $'configure:subscription https://example.invalid/sub?token=secret\ndoctor:1:\nstart:\nconnectivity:' \
     "subscription init configures, validates, then starts"
 
 : >"$CALLS"
 run_cli init --config '/tmp/profile with spaces.yaml' >/dev/null
-assert_calls $'configure:config /tmp/profile with spaces.yaml\ndoctor:1:\nstart:' \
+assert_calls $'configure:config /tmp/profile with spaces.yaml\ndoctor:1:\nstart:\nconnectivity:' \
     "local init preserves a path with spaces"
 
 : >"$CALLS"
@@ -135,6 +141,25 @@ assert_calls "restart:" "restart delegates to restart wrapper"
 : >"$CALLS"
 run_cli menu >/dev/null
 assert_calls "selector:menu" "menu delegates to selector"
+
+: >"$CALLS"
+run_cli mode global >/dev/null
+assert_calls "selector:mode global" "mode delegates to selector"
+
+: >"$CALLS"
+run_cli switch 'hong kong' PROXY >/dev/null
+assert_calls "selector:switch hong kong PROXY" \
+    "switch preserves fuzzy query and group"
+
+: >"$CALLS"
+run_cli test --url 'https://example.invalid/generate_204' >/dev/null
+assert_calls "connectivity:--url https://example.invalid/generate_204" \
+    "test delegates to connectivity check"
+
+: >"$CALLS"
+run_cli shell-init --shell bash >/dev/null
+assert_calls "shell-integration:install --shell bash" \
+    "shell-init installs user-level integration"
 
 : >"$CALLS"
 run_cli version >/dev/null
@@ -161,7 +186,7 @@ assert_contains "$output" "unset http_proxy" "off emits proxy cleanup"
 
 : >"$CALLS"
 CLASH_SHELL="$shell_stub" run_cli shell
-assert_calls "shell:http://127.0.0.1:7890|socks5h://127.0.0.1:7890" \
+assert_calls "shell:http://127.0.0.1:7890|socks5h://127.0.0.1:7891" \
     "shell starts a child process with proxy variables"
 
 output="$(run_cli logs)"

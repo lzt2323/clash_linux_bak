@@ -209,5 +209,17 @@ else
 	fail 'persistent shell integration tests'
 fi
 
+if bash "$ROOT_DIR/tests/selector_switch_test.sh"; then
+	pass 'fast fuzzy selector tests'
+else
+	fail 'fast fuzzy selector tests'
+fi
+
+if bash "$ROOT_DIR/scripts/tests/subscription_health_test.sh"; then
+	pass 'subscription readiness and connectivity tests'
+else
+	fail 'subscription readiness and connectivity tests'
+fi
+
 printf '\n%d passed, %d skipped, %d failed\n' "$passes" "$skips" "$failures"
 [[ $failures -eq 0 ]]

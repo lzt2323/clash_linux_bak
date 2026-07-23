@@ -12,6 +12,8 @@ readonly CONFIGURE_SCRIPT="${CLASH_CONFIGURE_SCRIPT:-${PROJECT_DIR}/scripts/conf
 readonly DOCTOR_SCRIPT="${CLASH_DOCTOR_SCRIPT:-${PROJECT_DIR}/scripts/doctor.sh}"
 readonly DASHBOARD_SCRIPT="${CLASH_DASHBOARD_SCRIPT:-${PROJECT_DIR}/scripts/dashboard.sh}"
 readonly INSTALL_SCRIPT="${CLASH_INSTALL_SCRIPT:-${PROJECT_DIR}/scripts/install_mihomo.sh}"
+readonly CONNECTIVITY_SCRIPT="${CLASH_CONNECTIVITY_SCRIPT:-${PROJECT_DIR}/scripts/connectivity_check.sh}"
+readonly SHELL_INTEGRATION_SCRIPT="${CLASH_SHELL_INTEGRATION_SCRIPT:-${PROJECT_DIR}/scripts/shell_integration.sh}"
 readonly RUNTIME_SCRIPT="${CLASH_RUNTIME_SCRIPT:-${PROJECT_DIR}/scripts/mihomo_runtime.sh}"
 readonly START_SCRIPT="${CLASH_START_SCRIPT:-${PROJECT_DIR}/start.sh}"
 readonly RESTART_SCRIPT="${CLASH_RESTART_SCRIPT:-${PROJECT_DIR}/restart.sh}"
@@ -27,13 +29,17 @@ die() {
     exit 1
 }
 
+warn() {
+    printf 'WARNING: %s\n' "$*" >&2
+}
+
 require_executable() {
     [[ -x "$1" ]] || die "required executable is unavailable: $1"
 }
 
 print_proxy_env() {
     local http_proxy_url="${CLASH_HTTP_PROXY:-http://127.0.0.1:7890}"
-    local socks_proxy_url="${CLASH_SOCKS_PROXY:-socks5h://127.0.0.1:7890}"
+    local socks_proxy_url="${CLASH_SOCKS_PROXY:-socks5h://127.0.0.1:7891}"
     local no_proxy_list="${CLASH_NO_PROXY:-127.0.0.1,localhost,::1}"
 
     printf 'export http_proxy=%q\n' "$http_proxy_url"
@@ -107,6 +113,9 @@ command_init() {
     "$CONFIGURE_SCRIPT" "$mode" "$value"
     command_doctor preflight
     command_start
+    if ! command_test; then
+        warn "subscription loaded, but the outbound proxy test failed; run './clash switch' and './clash test' after selecting another node"
+    fi
 }
 
 command_doctor() {
@@ -126,7 +135,7 @@ command_shell() {
     export https_proxy="$http_proxy"
     export HTTP_PROXY="$http_proxy"
     export HTTPS_PROXY="$http_proxy"
-    export all_proxy="${CLASH_SOCKS_PROXY:-socks5h://127.0.0.1:7890}"
+    export all_proxy="${CLASH_SOCKS_PROXY:-socks5h://127.0.0.1:7891}"
     export ALL_PROXY="$all_proxy"
     export no_proxy="${CLASH_NO_PROXY:-127.0.0.1,localhost,::1}"
     export NO_PROXY="$no_proxy"
@@ -136,6 +145,21 @@ command_shell() {
 command_menu() {
     require_executable "$SELECTOR_SCRIPT"
     "$SELECTOR_SCRIPT" menu
+}
+
+command_selector() {
+    require_executable "$SELECTOR_SCRIPT"
+    "$SELECTOR_SCRIPT" "$@"
+}
+
+command_test() {
+    require_executable "$CONNECTIVITY_SCRIPT"
+    "$CONNECTIVITY_SCRIPT" "$@"
+}
+
+command_shell_integration() {
+    require_executable "$SHELL_INTEGRATION_SCRIPT"
+    "$SHELL_INTEGRATION_SCRIPT" "$@"
 }
 
 command_logs() {
@@ -191,7 +215,15 @@ Proxy environment:
   shell                 Start a child shell with proxy variables enabled
 
 Interaction:
+  mode [MODE]           Show or set Rule / Global / Direct mode
+  switch [QUERY] [GROUP] Select a node without forced speed testing
+  groups                List selectable policy groups
+  nodes [GROUP]         List nodes in a policy group
+  delay [GROUP]         Explicitly test node delays
+  test [OPTIONS]        Verify outbound traffic through the local proxy
   menu                  Open the proxy and mode selection menu
+  shell-init            Persist the clash shell function for this user
+  shell-uninstall       Remove the managed shell integration
   help                  Show this help
 EOF
 }
@@ -218,6 +250,14 @@ case "$command" in
         ;;
     shell) [[ $# -eq 0 ]] || die "usage: ./clash shell"; command_shell ;;
     menu) [[ $# -eq 0 ]] || die "usage: ./clash menu"; command_menu ;;
+    mode) [[ $# -le 1 ]] || die "usage: ./clash mode [MODE]"; command_selector mode "$@" ;;
+    switch) [[ $# -le 2 ]] || die "usage: ./clash switch [QUERY] [GROUP]"; command_selector switch "$@" ;;
+    groups) [[ $# -eq 0 ]] || die "usage: ./clash groups"; command_selector groups ;;
+    nodes) [[ $# -le 1 ]] || die "usage: ./clash nodes [GROUP]"; command_selector nodes "$@" ;;
+    delay) [[ $# -le 2 ]] || die "usage: ./clash delay [GROUP] [URL]"; command_selector delay "$@" ;;
+    test) command_test "$@" ;;
+    shell-init) command_shell_integration install "$@" ;;
+    shell-uninstall) command_shell_integration uninstall "$@" ;;
     logs) command_logs "$@" ;;
     doctor) [[ $# -eq 0 ]] || die "usage: ./clash doctor"; command_doctor ;;
     dashboard) command_dashboard "$@" ;;
