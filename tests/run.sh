@@ -197,5 +197,11 @@ else
 		'scripts/generate_mihomo_config.sh is not present/executable yet'
 fi
 
+if bash "$ROOT_DIR/tests/ux_tools_test.sh"; then
+	pass 'doctor and dashboard offline tests'
+else
+	fail 'doctor and dashboard offline tests'
+fi
+
 printf '\n%d passed, %d skipped, %d failed\n' "$passes" "$skips" "$failures"
 [[ $failures -eq 0 ]]

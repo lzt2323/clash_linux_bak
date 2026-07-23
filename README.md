@@ -10,43 +10,88 @@
 
 ## 快速开始
 
+在 Linux 服务器上克隆项目后，选择“订阅 URL”或“本地完整配置”其中一种方式。
+`init` 会完成配置、环境诊断和首次启动，并在结尾打印下一步操作。
+
+### 使用订阅 URL（推荐）
+
 ```bash
-# 1.克隆进入项目目录
-git clone git@github.com:lzt2323/clash_linux.git
+git clone https://github.com/lzt2323/clash_linux.git
 cd clash_linux
-# 2.复制配置文件
-cp .env.example .env
-touch my-clash.yaml
-# 3.在 .env 中填写订阅链接或完整 Mihomo YAML 文件
-# 4.启动运行脚本
-bash start.sh
-# 5.配置环境变量
-source /etc/profile.d/clash.sh
-# 6.开启代理
-proxy_on
-# 7.查看是否能访问Google
-curl google.com
+
+# URL 中常含有 &、? 等字符，务必使用引号。
+./clash init 'https://example.com/subscription?token=replace-me'
 ```
 
-tips：新开终端直接使用 proxy_on / proxy_off 就能控制代理开关，不需要重复实现上述操作
+URL 会写入本机 `.env`，不会在诊断输出中展示。不要把 `.env`、订阅 token 或
+Dashboard Secret 提交到 Git，也不要粘贴到聊天或公开日志。
+
+### 使用本地 Mihomo YAML
+
+```bash
+git clone https://github.com/lzt2323/clash_linux.git
+cd clash_linux
+
+./clash init --config ~/config.yaml
+```
+
+本地文件必须是完整的 Mihomo YAML。初始化流程会原样保留其中的 `dns`、
+`proxy-providers`、`rule-providers` 等字段，并在替换当前配置前执行语法验证。
+
+### 初始化后
+
+```bash
+# 当前终端启用/关闭 HTTP(S) 代理
+source /etc/profile.d/clash.sh
+proxy_on
+proxy_off
+
+# 环境和端口诊断（只读，不访问网络）
+./clash doctor
+
+# 查看 Dashboard 的安全访问指引
+./clash dashboard
+```
+
+`doctor` 的退出码为 `0` 表示必需项就绪（可能仍有 jq 等可选警告），`1` 表示
+存在必须处理的问题，`2` 表示命令参数错误。它会按 Debian/Ubuntu、Fedora/RHEL、
+Arch、Alpine、openSUSE 等发行版给出缺失依赖的安装建议。
 
 ---
 
 ## 控制面板
 
-1. 设置端口转发
+服务器上的 Dashboard 不应直接开放到公网。使用引导命令生成与你的 controller/API
+端口匹配的 SSH 转发命令：
+
+```bash
+./clash dashboard --host server.example --user alice
+```
+
+它会打印类似下面的命令，请在你的电脑（不是服务器）上执行：
+
+```bash
+ssh -N -L 9090:127.0.0.1:9090 alice@server.example
+```
+
+保持 SSH 会话运行，在你的电脑浏览器打开
+[http://127.0.0.1:9090/ui](http://127.0.0.1:9090/ui)。如果本地 9090 已占用，
+可指定另一端口：
+
+```bash
+./clash dashboard --host server.example --user alice --local-port 19090
+```
+
+引导脚本不会打印 Secret。请只在服务器本地用编辑器打开 `.env`，查找
+`CLASH_SECRET`，然后手工输入面板；不要把 Secret 放入 SSH 命令或 shell 历史。
 
 <p align="center">
   <img src="asserts/image.png" alt="image.png">
 </p>
 
-2. 访问本地端口 [localhost:9090/ui](http://localhost:9090/ui) 输入url和secret
-
 <p align="center">
   <img src="asserts/image%201.png" alt="image.png">
 </p>
-
-3. 进入面板
 
 <p align="center">
   <img src="asserts/image%202.png" alt="image.png">
@@ -98,10 +143,24 @@ proxy set "策略组名" "节点名" # 切换节点
 proxy menu        # 打开交互菜单，按编号选择模式/节点
 
 # 维护命令：
-bash restart.sh   # 重启 Mihomo，不重新生成配置
-bash shutdown.sh  # 停止 Mihomo
+./clash start     # 手动启动（init 已自动首次启动）
+./clash restart   # 重启 Mihomo，不重新生成配置
+./clash stop      # 停止 Mihomo
 tail -f logs/mihomo.log # 查看运行日志
 ```
+
+### 旧入口兼容
+
+已有部署仍可使用旧脚本入口：
+
+```bash
+bash start.sh
+bash restart.sh
+bash shutdown.sh
+```
+
+新安装建议使用 `./clash`，它提供一致的 `init`、`doctor`、`dashboard` 和生命周期
+命令。`proxy_on`、`proxy_off`、`proxy menu` 等现有 shell 快捷命令继续保留。
 
 ---
 
