@@ -32,4 +32,29 @@ assert_eq \
     "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.29/mihomo-linux-arm64-v1.19.29.gz" \
     "$output"
 
+offline_payload="${TEST_DIR}/offline-mihomo"
+offline_archive="${TEST_DIR}/offline-mihomo.gz"
+install_dir="${TEST_DIR}/install"
+cache_dir="${TEST_DIR}/cache"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "offline mihomo %s\n" "$*"' \
+    >"$offline_payload"
+chmod 0755 "$offline_payload"
+gzip -c -- "$offline_payload" >"$offline_archive"
+offline_sha="$(sha256_file="$offline_archive"; sha256sum "$sha256_file" | awk '{print $1}')"
+
+MIHOMO_ARCHIVE="$offline_archive" \
+MIHOMO_SHA256="$offline_sha" \
+MIHOMO_INSTALL_DIR="$install_dir" \
+MIHOMO_CACHE_DIR="$cache_dir" \
+"${PROJECT_DIR}/scripts/install_mihomo.sh" >/dev/null
+[[ -x "${install_dir}/mihomo" ]]
+
+rm -f -- "${install_dir}/mihomo"
+MIHOMO_SHA256="$offline_sha" \
+MIHOMO_INSTALL_DIR="$install_dir" \
+MIHOMO_CACHE_DIR="$cache_dir" \
+MIHOMO_RELEASE_BASE_URL='https://127.0.0.1.invalid' \
+"${PROJECT_DIR}/scripts/install_mihomo.sh" >/dev/null
+[[ -x "${install_dir}/mihomo" ]]
+
 printf '%s\n' "mihomo runtime self-test: PASS"

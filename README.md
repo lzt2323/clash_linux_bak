@@ -207,6 +207,29 @@ Mihomo 提供 Linux 二进制，迁移目标覆盖仓库原有的主要架构：
 实际可用架构以所固定 Mihomo 版本的官方 release 产物为准。安装器会固定版本
 并校验 SHA-256，不建议在无人验证的情况下自动跟随 alpha 或 latest。
 
+### 弱网与离线安装
+
+安装器会优先使用 `MIHOMO_ARCHIVE` 指定的本地压缩包，其次使用用户缓存
+（默认 `~/.cache/clash-linux`），最后才访问 GitHub。成功下载并校验的压缩包会
+自动进入缓存，后续重装不再访问网络。项目固定版本的 amd64、arm64、armv7
+官方 SHA-256 已随仓库保存。
+
+服务器需要借助现有本地代理下载时：
+
+```bash
+MIHOMO_DOWNLOAD_PROXY='http://127.0.0.1:7890' ./clash install
+```
+
+完全离线时，可在其他机器下载对应的 `.gz` Release 文件并复制到服务器：
+
+```bash
+MIHOMO_ARCHIVE='/path/to/mihomo-linux-amd64-v1.19.29.gz' ./clash install
+```
+
+自定义版本或第三方镜像应同时设置 `MIHOMO_SHA256`。已经准备好解压后的 Mihomo
+二进制时，可在 `.env` 设置 `MIHOMO_BINARY=/absolute/path/to/mihomo`，启动流程
+将完全跳过安装器。
+
 ### 配置来源设计
 
 `.env` 中的 `CLASH_URL` 和 `CLASH_CONFIG_FILE` 必须二选一。不要把真实订阅地址、
