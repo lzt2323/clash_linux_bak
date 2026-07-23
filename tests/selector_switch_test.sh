@@ -43,6 +43,32 @@ printf '%s\n' "$*" >>"$SELECTOR_REQUEST_LOG"
 if [[ "$*" == *"-XPUT"* ]]; then
     exit 0
 fi
+if [[ "$url" == */providers/proxies/*/healthcheck* ]]; then
+    exit 0
+fi
+if [[ "$url" == */providers/proxies ]]; then
+    cat <<'JSON'
+{
+  "providers": {
+    "subscription": {
+      "vehicleType": "HTTP",
+      "proxies": [
+        {
+          "name": "Provider Los Angeles",
+          "history": [{"time": "2026-01-01T00:00:00Z", "delay": 0}]
+        },
+        {
+          "name": "Provider Tokyo",
+          "history": [{"time": "2026-01-01T00:00:00Z", "delay": 123}]
+        }
+      ]
+    }
+  }
+}
+JSON
+    exit 0
+fi
+
 if [[ "$url" == */proxies ]]; then
     cat <<'JSON'
 {
@@ -55,6 +81,11 @@ if [[ "$url" == */proxies ]]; then
         "🇺🇸 New York Fast",
         "Tokyo Premium"
       ]
+    },
+    "Provider AUTO": {
+      "type": "URLTest",
+      "now": "Provider Tokyo",
+      "all": ["Provider Los Angeles", "Provider Tokyo"]
     },
     "🇭🇰 Hong Kong 01": {
       "type": "VLESS",
@@ -112,7 +143,7 @@ output="$(printf '1\n' | run_selector switch '🇺🇸' '🚀 Proxy Group')"
 assert_contains "$output" "🇺🇸 New York Fast" "Emoji query filters nodes"
 
 : >"$REQUEST_LOG"
-output="$(printf '2\n' | run_selector switch)"
+output="$(printf '1\n2\n' | run_selector switch)"
 assert_contains "$output" "🇺🇸 New York Fast" "switch without query lists nodes directly"
 assert_contains "$output" "已切换为：🇺🇸 New York Fast" \
     "switch without query selects by number"
@@ -128,5 +159,20 @@ if run_selector switch singapore '🚀 Proxy Group' >"${TEST_DIR}/no-match.out" 
 fi
 assert_contains "$(<"${TEST_DIR}/no-match.out")" "没有找到匹配" \
     "no-match query has a clear error"
+
+: >"$REQUEST_LOG"
+output="$(run_selector delay 'Provider AUTO')"
+assert_contains "$output" "123ms" \
+    "provider-backed node uses provider health-check history"
+assert_contains "$output" "失败" \
+    "provider-backed zero delay is reported as failure, not timeout"
+request_log="$(<"$REQUEST_LOG")"
+assert_contains "$request_log" \
+    "providers/proxies/subscription/healthcheck?timeout=5000&url=https%3A%2F%2Fcp.cloudflare.com%2Fgenerate_204" \
+    "provider-backed group uses Mihomo provider health-check API"
+if [[ "$request_log" == *"Provider%20Tokyo/delay?"* ]]; then
+    fail "provider-backed node must not use the unavailable top-level proxy delay API"
+fi
+pass "provider-backed nodes avoid the unavailable top-level delay API"
 
 printf '\n%d selector switch tests passed\n' "$passes"

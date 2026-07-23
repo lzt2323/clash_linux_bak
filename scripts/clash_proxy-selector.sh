@@ -89,7 +89,7 @@ usage() {
 环境变量:
   CLASH_API_URL       Clash API 地址，默认 http://127.0.0.1:9090
   CLASH_SECRET        Clash API Secret，默认从 conf/config.yaml 读取
-  CLASH_DELAY_URL     测速 URL，默认 http://www.gstatic.com/generate_204
+  CLASH_DELAY_URL     测速 URL，默认 https://cp.cloudflare.com/generate_204
   CLASH_DELAY_TIMEOUT 测速超时毫秒，默认 5000
   CLASH_DELAY_PARALLEL 测速并发数，默认 8
 EOF
@@ -233,12 +233,17 @@ set_proxy_by_name() {
 
 write_delay_results() {
     local tmp_dir=$1
-    shift
+    local proxies_json=$2
+    shift 2
+    local -a requested_nodes=("$@")
 
-    local delay_url=${CLASH_DELAY_URL:-http://www.gstatic.com/generate_204}
+    local delay_url=${CLASH_DELAY_URL:-https://cp.cloudflare.com/generate_204}
     local timeout=${CLASH_DELAY_TIMEOUT:-5000}
     local parallel=${CLASH_DELAY_PARALLEL:-8}
-    local encoded_delay_url node encoded_node response delay i running
+    local encoded_delay_url node encoded_node encoded_provider response delay i running
+    local provider provider_json refreshed_provider_json
+    local -a matched_providers
+    local -A providers_to_check=()
 
     if ! [[ "$parallel" =~ ^[0-9]+$ ]] || (( parallel < 1 )); then
         parallel=8
@@ -246,8 +251,49 @@ write_delay_results() {
 
     encoded_delay_url=$(urlencode "$delay_url")
 
-    for i in "${!nodes[@]}"; do
-        node=${nodes[$i]}
+    provider_json=$(api_get "providers/proxies" 2>/dev/null || printf '{"providers":{}}')
+    for node in "${requested_nodes[@]}"; do
+        if ! jq -e --arg node "$node" '.proxies | has($node)' \
+            <<<"$proxies_json" >/dev/null; then
+            mapfile -t matched_providers < <(
+                jq -r --arg node "$node" '
+                    .providers
+                    | to_entries[]
+                    | select(any(.value.proxies[]?; .name == $node))
+                    | .key
+                ' <<<"$provider_json"
+            )
+            for provider in "${matched_providers[@]}"; do
+                providers_to_check["$provider"]=1
+            done
+        fi
+    done
+
+    for provider in "${!providers_to_check[@]}"; do
+        encoded_provider=$(urlencode "$provider")
+        api_get "providers/proxies/${encoded_provider}/healthcheck?timeout=${timeout}&url=${encoded_delay_url}" \
+            >/dev/null 2>&1 || true
+    done
+    refreshed_provider_json=$(api_get "providers/proxies" 2>/dev/null || true)
+    [[ -z "$refreshed_provider_json" ]] || provider_json=$refreshed_provider_json
+
+    for i in "${!requested_nodes[@]}"; do
+        node=${requested_nodes[$i]}
+        if ! jq -e --arg node "$node" '.proxies | has($node)' \
+            <<<"$proxies_json" >/dev/null; then
+            delay=$(jq -r --arg node "$node" '
+                [
+                    .providers[].proxies[]?
+                    | select(.name == $node)
+                    | (.history // [])[]?
+                    | select((.delay // 0) > 0)
+                    | .delay
+                ]
+                | if length > 0 then "\(last)ms" else "失败" end
+            ' <<<"$provider_json")
+            printf '%s' "$delay" >"${tmp_dir}/${i}"
+            continue
+        fi
         (
             encoded_node=$(urlencode "$node")
             if response=$(api_get "proxies/${encoded_node}/delay?timeout=${timeout}&url=${encoded_delay_url}" 2>/dev/null); then
@@ -299,7 +345,7 @@ show_delay() {
     tmp_dir=$(mktemp -d)
 
     echo "========== ${group} 节点延迟 =========="
-    write_delay_results "$tmp_dir" "${nodes[@]}"
+    write_delay_results "$tmp_dir" "$proxies_json" "${nodes[@]}"
 
     for i in "${!nodes[@]}"; do
         delay=$(cat "${tmp_dir}/${i}")
