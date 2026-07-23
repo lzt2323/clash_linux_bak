@@ -21,6 +21,38 @@ warn() {
 	printf 'WARNING: %s\n' "$*" >&2
 }
 
+secure_env_permissions() {
+	local permissions
+	permissions=$(stat -c '%a' "$ENV_FILE" 2>/dev/null) ||
+		die "cannot inspect permissions for ${ENV_FILE}"
+	if [[ "$permissions" != 600 ]]; then
+		chmod 600 "$ENV_FILE" ||
+			die "cannot secure permissions for ${ENV_FILE}"
+		warn "fixed ${ENV_FILE} permissions (${permissions} -> 600)"
+	fi
+}
+
+persist_env_secret() {
+	local value=$1 candidate line replaced=false
+	umask 077
+	candidate=$(mktemp "${PROJECT_DIR}/.env.tmp.XXXXXX")
+	while IFS= read -r line || [[ -n "$line" ]]; do
+		if [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?CLASH_SECRET= ]]; then
+			if [[ "$replaced" == false ]]; then
+				printf "export CLASH_SECRET='%s'\n" "$value"
+				replaced=true
+			fi
+		else
+			printf '%s\n' "$line"
+		fi
+	done <"$ENV_FILE" >"$candidate"
+	if [[ "$replaced" == false ]]; then
+		printf "export CLASH_SECRET='%s'\n" "$value" >>"$candidate"
+	fi
+	chmod 600 "$candidate"
+	mv -f -- "$candidate" "$ENV_FILE"
+}
+
 resolve_project_path() {
 	local path=$1
 	if [[ "$path" == /* ]]; then
@@ -73,6 +105,7 @@ EOF
 }
 
 [[ -r "$ENV_FILE" ]] || die "missing ${ENV_FILE}; copy .env.example to .env first"
+secure_env_permissions
 # shellcheck disable=SC1090
 source "$ENV_FILE"
 
@@ -107,17 +140,28 @@ if [[ "$mode" != provider && -z "$config_source" ]]; then
 	die "local-profile mode requires CLASH_CONFIG_FILE"
 fi
 
-if [[ "$mode" == provider && -z "$secret" ]]; then
+if [[ "${secret,,}" == change-me ]]; then
+	die "CLASH_SECRET uses the insecure example value change-me; run scripts/configure_env.sh or set a strong secret"
+fi
+if [[ -z "$secret" ]]; then
 	command -v openssl >/dev/null 2>&1 || die "openssl is required to generate CLASH_SECRET"
 	secret="$(openssl rand -hex 32)"
-	warn "CLASH_SECRET was empty; generated an ephemeral secret for this run"
+	persist_env_secret "$secret"
+	export CLASH_SECRET="$secret"
+	warn "CLASH_SECRET was empty; generated and persisted a random secret in ${ENV_FILE}"
 fi
 
 mkdir -p -- "$CONF_DIR" "${CONF_DIR}/ui" "$LOG_DIR" "$TEMP_DIR"
 cp -a -- "${PROJECT_DIR}/dashboard/public/." "${CONF_DIR}/ui/"
 chmod +x "$GENERATOR" "$RUNTIME" "$INSTALLER" "${PROJECT_DIR}/scripts/clash_proxy-selector.sh"
 
-if [[ ! -x "${PROJECT_DIR}/bin/mihomo" ]]; then
+configured_binary="${MIHOMO_BINARY:-}"
+if [[ -n "$configured_binary" ]]; then
+	MIHOMO_BINARY="$(resolve_project_path "$configured_binary")"
+	export MIHOMO_BINARY
+	[[ -x "$MIHOMO_BINARY" ]] ||
+		die "configured MIHOMO_BINARY is not executable: ${MIHOMO_BINARY}"
+elif [[ ! -x "${PROJECT_DIR}/bin/mihomo" ]]; then
 	printf 'Mihomo is not installed; installing the pinned stable version...\n'
 	"$INSTALLER"
 fi
@@ -142,7 +186,7 @@ if [[ "$mode" == provider ]]; then
 		--health-check-url "${HEALTH_CHECK_URL:-https://cp.cloudflare.com/generate_204}"
 		--health-check-interval "${HEALTH_CHECK_INTERVAL:-300}"
 		--health-check-timeout "${HEALTH_CHECK_TIMEOUT:-5000}"
-		--controller "${MIHOMO_CONTROLLER:-0.0.0.0:9090}"
+		--controller "${MIHOMO_CONTROLLER:-127.0.0.1:9090}"
 		--external-ui './ui'
 	)
 	if [[ -n "${SUBSCRIPTION_PROXY:-}" ]]; then
@@ -188,7 +232,7 @@ fi
 install_proxy_helper
 
 printf '\nMihomo is ready.\n'
-printf 'Dashboard: http://<server-ip>:9090/ui\n'
+printf 'Dashboard: http://127.0.0.1:9090/ui\n'
 printf 'Config mode: %s\n' "$mode"
 printf 'Use: source /etc/profile.d/clash.sh (or source %s/temp/clash.sh)\n' "$PROJECT_DIR"
 printf 'Then run: proxy_on, proxy status, proxy menu\n'
