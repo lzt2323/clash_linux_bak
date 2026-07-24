@@ -50,6 +50,14 @@ has_command() {
 	! forced_missing "$1" && command -v "$1" >/dev/null 2>&1
 }
 
+bundled_mihomo_binary() {
+	case "${DOCTOR_UNAME_M:-$(uname -m 2>/dev/null || true)}" in
+		x86_64|amd64) printf '%s\n' "$PROJECT_DIR/bin/clash-linux-amd64" ;;
+		aarch64|arm64) printf '%s\n' "$PROJECT_DIR/bin/clash-linux-arm64" ;;
+		armv7l|armv7|arm32v7) printf '%s\n' "$PROJECT_DIR/bin/clash-linux-armv7" ;;
+	esac
+}
+
 dependency_hint() {
 	local packages=$1 id='' like='' manager=''
 	if [[ -r "$OS_RELEASE" ]]; then
@@ -142,6 +150,8 @@ check_mihomo() {
 		candidate=$configured
 	elif [[ -x "$PROJECT_DIR/bin/mihomo" ]]; then
 		candidate="$PROJECT_DIR/bin/mihomo"
+	elif [[ -x "$(bundled_mihomo_binary)" ]]; then
+		candidate="$(bundled_mihomo_binary)"
 	elif has_command mihomo; then
 		candidate=$(command -v mihomo)
 	fi

@@ -63,6 +63,14 @@ resolve_project_path() {
 	fi
 }
 
+bundled_mihomo_binary() {
+	case "$(uname -m 2>/dev/null || true)" in
+		x86_64|amd64) printf '%s\n' "${PROJECT_DIR}/bin/clash-linux-amd64" ;;
+		aarch64|arm64) printf '%s\n' "${PROJECT_DIR}/bin/clash-linux-arm64" ;;
+		armv7l|armv7|arm32v7) printf '%s\n' "${PROJECT_DIR}/bin/clash-linux-armv7" ;;
+	esac
+}
+
 install_proxy_helper() {
 	local helper target config_root
 	helper="${TEMP_DIR}/clash.sh"
@@ -165,6 +173,9 @@ if [[ -n "$configured_binary" ]]; then
 	export MIHOMO_BINARY
 	[[ -x "$MIHOMO_BINARY" ]] ||
 		die "configured MIHOMO_BINARY is not executable: ${MIHOMO_BINARY}"
+elif [[ -x "$(bundled_mihomo_binary)" ]]; then
+	MIHOMO_BINARY="$(bundled_mihomo_binary)"
+	export MIHOMO_BINARY
 elif [[ ! -x "${PROJECT_DIR}/bin/mihomo" ]]; then
 	printf 'Mihomo is not installed; installing the pinned stable version...\n'
 	"$INSTALLER"

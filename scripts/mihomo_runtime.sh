@@ -5,7 +5,28 @@ readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 readonly RUNTIME_DIR="${PROJECT_DIR}/runtime"
 readonly PID_FILE="${RUNTIME_DIR}/mihomo.pid"
-readonly DEFAULT_BINARY="${PROJECT_DIR}/bin/mihomo"
+
+default_mihomo_binary() {
+    local bundled=''
+
+    if [[ -x "${PROJECT_DIR}/bin/mihomo" ]]; then
+        printf '%s\n' "${PROJECT_DIR}/bin/mihomo"
+        return
+    fi
+
+    case "$(uname -m 2>/dev/null || true)" in
+        x86_64|amd64) bundled="${PROJECT_DIR}/bin/clash-linux-amd64" ;;
+        aarch64|arm64) bundled="${PROJECT_DIR}/bin/clash-linux-arm64" ;;
+        armv7l|armv7|arm32v7) bundled="${PROJECT_DIR}/bin/clash-linux-armv7" ;;
+    esac
+    if [[ -n "$bundled" && -x "$bundled" ]]; then
+        printf '%s\n' "$bundled"
+    else
+        printf '%s\n' "${PROJECT_DIR}/bin/mihomo"
+    fi
+}
+
+readonly DEFAULT_BINARY="$(default_mihomo_binary)"
 
 MIHOMO_BINARY="${MIHOMO_BINARY:-$DEFAULT_BINARY}"
 MIHOMO_CONFIG_DIR="${MIHOMO_CONFIG_DIR:-${PROJECT_DIR}/conf}"
