@@ -83,7 +83,7 @@ stop_status=$?
 assert_equal "$stop_status" 7 'failed stop preserves CLI exit status'
 [[ -z ${http_proxy+x} ]] && pass 'failed stop still clears current shell proxy' ||
 	fail 'failed stop still clears current shell proxy'
-if grep -Fq 'proxy variables were still cleared' "$test_dir/stop-error"; then
+if grep -Fq '已清除当前终端代理变量' "$test_dir/stop-error"; then
 	pass 'failed stop explains cleanup semantics'
 else
 	fail 'failed stop explains cleanup semantics'
@@ -98,6 +98,24 @@ if grep -Fq 'project with spaces' "$home_dir/.bashrc" &&
 	pass 'installed loader safely quotes a complex project path'
 else
 	fail 'installed loader safely quotes a complex project path'
+fi
+
+shim_path="$home_dir/.local/bin/clash"
+if [[ -x "$shim_path" ]]; then
+	pass 'shell-init installs a clash command shim'
+else
+	fail 'shell-init installs a clash command shim'
+fi
+
+other_dir="$test_dir/other-project"
+mkdir -p "$other_dir"
+: >"$calls_file"
+HOME="$home_dir" PATH="$home_dir/.local/bin:$PATH" CLASH_TEST_CALLS="$calls_file" \
+	bash -c 'cd "$1" && clash status "from elsewhere"' _ "$other_dir" >/dev/null
+if grep -Fxq 'status from elsewhere' "$calls_file"; then
+	pass 'installed clash command works outside the project directory'
+else
+	fail 'installed clash command works outside the project directory'
 fi
 
 HOME="$home_dir" SHELL=/bin/bash bash -c \

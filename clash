@@ -25,16 +25,16 @@ readonly LOG_FILE="${MIHOMO_LOG:-${PROJECT_DIR}/logs/mihomo.log}"
 readonly DASHBOARD_URL="${CLASH_DASHBOARD_URL:-${MIHOMO_API_URL:-http://127.0.0.1:9090}/ui}"
 
 die() {
-    printf 'ERROR: %s\n' "$*" >&2
+    printf '错误：%s\n' "$*" >&2
     exit 1
 }
 
 warn() {
-    printf 'WARNING: %s\n' "$*" >&2
+    printf '警告：%s\n' "$*" >&2
 }
 
 require_executable() {
-    [[ -x "$1" ]] || die "required executable is unavailable: $1"
+    [[ -x "$1" ]] || die "缺少可执行文件：$1"
 }
 
 print_proxy_env() {
@@ -79,12 +79,12 @@ command_status() {
     if command -v jq >/dev/null 2>&1; then
         printf '\n'
         if ! "$SELECTOR_SCRIPT" status; then
-            printf 'WARNING: Mihomo is healthy, but node status is unavailable.\n' >&2
+            printf '警告：代理内核正常，但暂时无法读取节点状态。\n' >&2
         fi
     else
-        printf 'INFO: install jq to include mode and current nodes in status.\n'
+        printf '提示：未安装 jq，暂时只能显示基础状态；安装 jq 后可显示模式和当前节点。\n'
     fi
-    printf 'Dashboard guidance: ./clash dashboard\n'
+    printf '控制面板：clash dashboard\n'
 }
 
 command_init() {
@@ -92,18 +92,18 @@ command_init() {
 
     case "${1:-}" in
         --config)
-            [[ $# -eq 2 ]] || die "usage: ./clash init --config FILE"
+            [[ $# -eq 2 ]] || die "用法：clash init --config FILE"
             mode="config"
             value="$2"
             ;;
         "")
-            die "usage: ./clash init URL | ./clash init --config FILE"
+            die "用法：clash init URL | clash init --config FILE"
             ;;
         -*)
-            die "unknown init option: $1"
+            die "未知 init 选项：$1"
             ;;
         *)
-            [[ $# -eq 1 ]] || die "usage: ./clash init URL"
+            [[ $# -eq 1 ]] || die "用法：clash init URL"
             mode="subscription"
             value="$1"
             ;;
@@ -114,8 +114,10 @@ command_init() {
     command_doctor preflight
     command_start
     if ! command_test; then
-        warn "subscription loaded, but the outbound proxy test failed; run './clash switch' and './clash test' after selecting another node"
+        warn "订阅已加载，但出站代理测试失败；请选择其他节点后运行 clash test"
     fi
+    printf '\n初始化完成。常用命令：clash status / clash dashboard / clash switch\n'
+    command_dashboard
 }
 
 command_doctor() {
@@ -129,7 +131,7 @@ command_doctor() {
 
 command_shell() {
     local shell_path="${CLASH_SHELL:-${SHELL:-/bin/bash}}"
-    [[ -x "$shell_path" ]] || die "shell is not executable: $shell_path"
+    [[ -x "$shell_path" ]] || die "shell 不可执行：$shell_path"
 
     export http_proxy="${CLASH_HTTP_PROXY:-http://127.0.0.1:7890}"
     export https_proxy="$http_proxy"
@@ -164,7 +166,7 @@ command_shell_integration() {
 
 command_logs() {
     local tail_args=(-n "${CLASH_LOG_LINES:-100}")
-    [[ -r "$LOG_FILE" ]] || die "log file is not readable: $LOG_FILE"
+    [[ -r "$LOG_FILE" ]] || die "日志文件不可读：$LOG_FILE"
     case "${1:-}" in
         "") ;;
         -f|--follow) tail_args+=(-f) ;;
@@ -190,41 +192,41 @@ command_version() {
 
 usage() {
     cat <<'EOF'
-Usage: ./clash COMMAND [OPTIONS]
+用法：clash 命令 [选项]
 
-First-time setup:
-  init URL              Configure a subscription, check it, and start Mihomo
-  init --config FILE    Import a local Mihomo config, check it, and start
+首次配置：
+  init URL              配置订阅、检查环境并启动 Mihomo
+  init --config FILE    导入本地 Mihomo 配置、检查环境并启动
 
-Service:
-  start                 Validate and start Mihomo
-  stop                  Stop Mihomo gracefully
-  restart               Restart Mihomo
-  status                Check the process and controller API
-  doctor                Check dependencies, files, and configuration
-  install               Install the pinned Mihomo release
-  update                Reinstall the configured Mihomo release
-  logs [--follow]       Show the latest Mihomo log lines
-  dashboard             Print the dashboard URL
-  version               Print the Mihomo version
+服务：
+  start                 校验配置并启动 Mihomo
+  stop                  停止 Mihomo
+  restart               重启 Mihomo
+  status                查看进程、控制 API 和当前节点
+  doctor                检查依赖、文件和配置
+  install               安装项目固定版本 Mihomo
+  update                重新安装 Mihomo
+  logs [--follow]       查看 Mihomo 日志
+  dashboard             显示控制面板地址和 Secret
+  version               显示 Mihomo 版本
 
-Proxy environment:
-  env                   Print proxy exports for: eval "$(./clash env)"
-  on                    Alias of env; use: eval "$(./clash on)"
-  off                   Print proxy unsets for: eval "$(./clash off)"
-  shell                 Start a child shell with proxy variables enabled
+当前终端代理：
+  env                   打印代理环境变量：eval "$(clash env)"
+  on                    打印开启代理变量；安装 shell 集成后会直接生效
+  off                   打印清理代理变量；安装 shell 集成后会直接生效
+  shell                 启动一个已开启代理变量的子 shell
 
-Interaction:
-  mode [MODE]           Show or set Rule / Global / Direct mode
-  switch [QUERY] [GROUP] Select a node without forced speed testing
-  groups                List selectable policy groups
-  nodes [GROUP]         List nodes in a policy group
-  delay [GROUP]         Explicitly test node delays
-  test [OPTIONS]        Verify outbound traffic through the local proxy
-  menu                  Open the proxy and mode selection menu
-  shell-init            Persist the clash shell function for this user
-  shell-uninstall       Remove the managed shell integration
-  help                  Show this help
+交互：
+  mode [MODE]           查看或切换 Rule / Global / Direct 模式
+  switch [QUERY] [GROUP] 按关键词选择节点
+  groups                列出可切换策略组
+  nodes [GROUP]         列出策略组节点
+  delay [GROUP]         测试节点延迟
+  test [OPTIONS]        测试本机代理出站连通性
+  menu                  打开模式和节点选择菜单
+  shell-init            安装当前用户 shell 集成和全局 clash 命令
+  shell-uninstall       移除本项目管理的 shell 集成
+  help                  显示帮助
 EOF
 }
 
@@ -233,36 +235,36 @@ command="${1:-help}"
 
 case "$command" in
     init) command_init "$@" ;;
-    start) [[ $# -eq 0 ]] || die "usage: ./clash start"; command_start ;;
-    stop) [[ $# -eq 0 ]] || die "usage: ./clash stop"; command_stop ;;
-    restart) [[ $# -eq 0 ]] || die "usage: ./clash restart"; command_restart ;;
-    status) [[ $# -eq 0 ]] || die "usage: ./clash status"; command_status ;;
-    env) [[ $# -eq 0 ]] || die "usage: ./clash env"; print_proxy_env ;;
+    start) [[ $# -eq 0 ]] || die "用法：clash start"; command_start ;;
+    stop) [[ $# -eq 0 ]] || die "用法：clash stop"; command_stop ;;
+    restart) [[ $# -eq 0 ]] || die "用法：clash restart"; command_restart ;;
+    status) [[ $# -eq 0 ]] || die "用法：clash status"; command_status ;;
+    env) [[ $# -eq 0 ]] || die "用法：clash env"; print_proxy_env ;;
     on)
-        [[ $# -eq 0 ]] || die "usage: ./clash on"
-        printf '%s\n' 'Apply with: eval "$(./clash env)"' >&2
+        [[ $# -eq 0 ]] || die "用法：clash on"
+        printf '%s\n' '当前命令只打印环境变量；要让当前终端生效，请执行：eval "$(clash env)"' >&2
         print_proxy_env
         ;;
     off)
-        [[ $# -eq 0 ]] || die "usage: ./clash off"
-        printf '%s\n' 'Apply with: eval "$(./clash off)"' >&2
+        [[ $# -eq 0 ]] || die "用法：clash off"
+        printf '%s\n' '当前命令只打印清理语句；要让当前终端生效，请执行：eval "$(clash off)"' >&2
         print_proxy_unset
         ;;
-    shell) [[ $# -eq 0 ]] || die "usage: ./clash shell"; command_shell ;;
-    menu) [[ $# -eq 0 ]] || die "usage: ./clash menu"; command_menu ;;
-    mode) [[ $# -le 1 ]] || die "usage: ./clash mode [MODE]"; command_selector mode "$@" ;;
-    switch) [[ $# -le 2 ]] || die "usage: ./clash switch [QUERY] [GROUP]"; command_selector switch "$@" ;;
-    groups) [[ $# -eq 0 ]] || die "usage: ./clash groups"; command_selector groups ;;
-    nodes) [[ $# -le 1 ]] || die "usage: ./clash nodes [GROUP]"; command_selector nodes "$@" ;;
-    delay) [[ $# -le 2 ]] || die "usage: ./clash delay [GROUP] [URL]"; command_selector delay "$@" ;;
+    shell) [[ $# -eq 0 ]] || die "用法：clash shell"; command_shell ;;
+    menu) [[ $# -eq 0 ]] || die "用法：clash menu"; command_menu ;;
+    mode) [[ $# -le 1 ]] || die "用法：clash mode [MODE]"; command_selector mode "$@" ;;
+    switch) [[ $# -le 2 ]] || die "用法：clash switch [QUERY] [GROUP]"; command_selector switch "$@" ;;
+    groups) [[ $# -eq 0 ]] || die "用法：clash groups"; command_selector groups ;;
+    nodes) [[ $# -le 1 ]] || die "用法：clash nodes [GROUP]"; command_selector nodes "$@" ;;
+    delay) [[ $# -le 2 ]] || die "用法：clash delay [GROUP] [URL]"; command_selector delay "$@" ;;
     test) command_test "$@" ;;
     shell-init) command_shell_integration install "$@" ;;
     shell-uninstall) command_shell_integration uninstall "$@" ;;
     logs) command_logs "$@" ;;
-    doctor) [[ $# -eq 0 ]] || die "usage: ./clash doctor"; command_doctor ;;
+    doctor) [[ $# -eq 0 ]] || die "用法：clash doctor"; command_doctor ;;
     dashboard) command_dashboard "$@" ;;
-    install|update) [[ $# -eq 0 ]] || die "usage: ./clash $command"; command_install ;;
+    install|update) [[ $# -eq 0 ]] || die "用法：clash $command"; command_install ;;
     version) [[ $# -eq 0 ]] || die "usage: ./clash version"; command_version ;;
     help|-h|--help) usage ;;
-    *) die "unknown command: $command (run ./clash help)" ;;
+    *) die "未知命令：$command（运行 clash help 查看帮助）" ;;
 esac

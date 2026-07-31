@@ -209,6 +209,12 @@ else
 	fail 'persistent shell integration tests'
 fi
 
+if bash "$ROOT_DIR/tests/cli_test.sh"; then
+	pass 'CLI command tests'
+else
+	fail 'CLI command tests'
+fi
+
 if bash "$ROOT_DIR/tests/selector_switch_test.sh"; then
 	pass 'fast fuzzy selector tests'
 else

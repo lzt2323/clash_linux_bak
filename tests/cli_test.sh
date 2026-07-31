@@ -109,7 +109,7 @@ pass "CLI has valid Bash syntax"
 
 output="$(run_cli help)"
 assert_contains "$output" "init --config FILE" "help documents local config initialization"
-assert_contains "$output" 'eval "$(./clash env)"' "help documents eval-able environment"
+assert_contains "$output" 'eval "$(clash env)"' "help documents eval-able environment"
 
 : >"$CALLS"
 run_cli start >/dev/null
@@ -117,13 +117,13 @@ assert_calls "start:" "start delegates to the safe start workflow"
 
 : >"$CALLS"
 run_cli init 'https://example.invalid/sub?token=secret' >/dev/null
-assert_calls $'configure:subscription https://example.invalid/sub?token=secret\ndoctor:1:\nstart:\nconnectivity:' \
-    "subscription init configures, validates, then starts"
+assert_calls $'configure:subscription https://example.invalid/sub?token=secret\ndoctor:1:\nstart:\nconnectivity:\ndashboard:' \
+    "subscription init configures, validates, starts, and shows dashboard guidance"
 
 : >"$CALLS"
 run_cli init --config '/tmp/profile with spaces.yaml' >/dev/null
-assert_calls $'configure:config /tmp/profile with spaces.yaml\ndoctor:1:\nstart:\nconnectivity:' \
-    "local init preserves a path with spaces"
+assert_calls $'configure:config /tmp/profile with spaces.yaml\ndoctor:1:\nstart:\nconnectivity:\ndashboard:' \
+    "local init preserves a path with spaces and shows dashboard guidance"
 
 : >"$CALLS"
 run_cli status >/dev/null
@@ -178,7 +178,7 @@ pass "env output can be evaluated"
 on_notice="${TEST_DIR}/on-notice"
 output="$(run_cli on 2>"$on_notice")"
 assert_contains "$output" "export http_proxy=" "on emits eval-able proxy exports"
-assert_contains "$(<"$on_notice")" 'eval "$(./clash env)"' \
+assert_contains "$(<"$on_notice")" 'eval "$(clash env)"' \
     "on explains how to modify the parent shell"
 
 output="$(run_cli off)"

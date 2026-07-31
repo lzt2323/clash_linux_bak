@@ -99,10 +99,10 @@ assert_contains "$dashboard_output" \
 	'dashboard prints copyable SSH forwarding command'
 assert_contains "$dashboard_output" 'http://127.0.0.1:29090/ui' \
 	'dashboard prints local-only URL'
-assert_contains "$dashboard_output" 'Secret 已配置' \
-	'dashboard explains how to obtain Secret'
-assert_not_contains "$dashboard_output" 'never-print-this-secret' \
-	'dashboard does not reveal Secret'
+assert_contains "$dashboard_output" 'Secret：never-print-this-secret' \
+	'dashboard prints Secret directly for copy-paste'
+assert_contains "$dashboard_output" '不要截图、不要发到聊天里、不要提交到 Git' \
+	'dashboard warns that Secret is sensitive'
 
 printf '\nUX tools: %d failed\n' "$failures"
 [[ $failures -eq 0 ]]

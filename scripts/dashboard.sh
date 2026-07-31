@@ -9,15 +9,15 @@ local_port=''
 
 usage() {
 	cat <<'EOF'
-Usage: dashboard.sh [--host HOST] [--user USER] [--local-port PORT]
+用法：dashboard.sh [--host HOST] [--user USER] [--local-port PORT]
 
-安全打印 Dashboard 本地地址、Secret 获取方式和 SSH 端口转发命令。
-脚本不会打印 Secret，也不会建立 SSH 连接。
+打印 Dashboard 地址、Secret 和 SSH 端口转发命令。
+脚本不会建立 SSH 连接；Secret 只会显示在当前终端。
 EOF
 }
 
 die() {
-	printf 'ERROR: %s\n' "$*" >&2
+	printf '错误：%s\n' "$*" >&2
 	exit 2
 }
 
@@ -75,24 +75,24 @@ validate_port "$remote_port" || die "无效的 controller/API 端口：$remote_p
 local_port=${local_port:-$remote_port}
 validate_port "$local_port" || die "无效的本地转发端口：$local_port"
 
-secret_state='未检测到 .env；请先运行 ./clash init。'
+secret_state='Secret：未检测到 .env；请先运行 clash init。'
 if [[ -r "$ENV_FILE" ]]; then
-	if [[ -n $(env_value CLASH_SECRET 2>/dev/null || true) ]]; then
-		secret_state='Secret 已配置。请仅在服务器本地用编辑器打开 .env，查找 CLASH_SECRET；不要粘贴到聊天或终端历史。'
+	secret_value=$(env_value CLASH_SECRET 2>/dev/null || true)
+	if [[ -n "$secret_value" ]]; then
+		secret_state="Secret：${secret_value}"
 	else
-		secret_state='.env 中未设置 CLASH_SECRET；启动流程可能生成 Secret，请检查启动输出或本地 .env。'
+		secret_state='Secret：.env 中未设置 CLASH_SECRET；启动流程可能生成 Secret，请检查启动输出。'
 	fi
 fi
 
 cat <<EOF
-Dashboard 不应直接暴露到公网。请在你的电脑上执行 SSH 转发：
-
-  ssh -N -L ${local_port}:127.0.0.1:${remote_port} ${remote_user}@${remote_host}
-
-保持该 SSH 会话运行，然后在你的电脑浏览器打开：
-
+控制面板地址：
   http://127.0.0.1:${local_port}/ui
 
 ${secret_state}
-本脚本不会显示、复制或传输 Secret。
+
+如果这是远程服务器，请在你的电脑上执行 SSH 转发：
+  ssh -N -L ${local_port}:127.0.0.1:${remote_port} ${remote_user}@${remote_host}
+
+提示：Secret 相当于控制面板密码，只在当前终端显示。不要截图、不要发到聊天里、不要提交到 Git。
 EOF

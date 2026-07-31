@@ -19,8 +19,11 @@
 git clone https://github.com/lzt2323/clash_linux.git
 cd clash_linux
 
+# 只需要安装一次。重开终端后，可在任意目录直接使用 clash 命令。
+./clash shell-init
+
 # URL 中常含有 &、? 等字符，务必使用引号。
-./clash init 'https://example.com/subscription?token=replace-me'
+clash init 'https://example.com/subscription?token=replace-me'
 ```
 
 URL 会写入本机 `.env`，不会在诊断输出中展示。不要把 `.env`、订阅 token 或
@@ -31,8 +34,9 @@ Dashboard Secret 提交到 Git，也不要粘贴到聊天或公开日志。
 ```bash
 git clone https://github.com/lzt2323/clash_linux.git
 cd clash_linux
+./clash shell-init
 
-./clash init --config ~/config.yaml
+clash init --config ~/config.yaml
 ```
 
 本地文件必须是完整的 Mihomo YAML。初始化流程会原样保留其中的 `dns`、
@@ -41,9 +45,7 @@ cd clash_linux
 ### 初始化后
 
 ```bash
-# 推荐：安装当前用户的 Bash/Zsh 集成，重开终端后长期生效
-./clash shell-init
-
+# shell-init 后，重开终端即可在任意目录使用 clash。
 # 之后直接修改当前终端的代理环境
 clash on
 clash off
@@ -85,7 +87,7 @@ Arch、Alpine、openSUSE 等发行版给出缺失依赖的安装建议。
 端口匹配的 SSH 转发命令：
 
 ```bash
-./clash dashboard --host server.example --user alice
+clash dashboard --host server.example --user alice
 ```
 
 它会打印类似下面的命令，请在你的电脑（不是服务器）上执行：
@@ -99,11 +101,11 @@ ssh -N -L 9090:127.0.0.1:9090 alice@server.example
 可指定另一端口：
 
 ```bash
-./clash dashboard --host server.example --user alice --local-port 19090
+clash dashboard --host server.example --user alice --local-port 19090
 ```
 
-引导脚本不会打印 Secret。请只在服务器本地用编辑器打开 `.env`，查找
-`CLASH_SECRET`，然后手工输入面板；不要把 Secret 放入 SSH 命令或 shell 历史。
+引导脚本会直接显示 Dashboard Secret，方便复制到面板。Secret 相当于控制面板密码，
+不要截图、不要发到聊天里、不要提交到 Git。共享服务器上用完建议清屏或关闭终端。
 
 <p align="center">
   <img src="asserts/image.png" alt="image.png">
@@ -171,7 +173,7 @@ clash shell-uninstall
 clash shell-uninstall --shell zsh
 ```
 
-需要绕过包装函数时，可直接使用项目路径，例如 `./clash status`。
+需要绕过包装函数时，可直接使用项目路径，例如 `./clash status`。长期使用建议直接运行 `clash`，不需要进入项目目录。
 
 ### 旧入口兼容
 
